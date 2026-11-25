@@ -1,5 +1,5 @@
 #!/bin/sh
-# provision.sh  apply ParishBSD packages to a running FreeBSD system.
+# provision.sh - apply ParishBSD packages to a running FreeBSD system.
 # DEVELOPMENT CONVENIENCE. Runs as root and
 # installs packages from the configured repo.
 set -eu
@@ -13,18 +13,43 @@ fi
 
 REPO=$(cd "$(dirname "$0")" && pwd)
 . "$REPO/VERSION"
+. "$REPO/build.conf"
 
 pkg install -y \
-    parishbsd-base \
-    parishbsd-artwork \
+    parishbsd-backgrounds \
     parishbsd-compartments \
-    parishbsd-guardian \
-    parishbsd-about
+    parishbsd-update \
+    plasma6-plasma \
+    sddm \
+    konsole \
+    dolphin \
+    kscreen \
+    xdg-desktop-portal-kde \
+    dbus \
+    polkit \
+    sudo \
+    libnotify
 
-sysrc parish_guardian_enable=YES
-sysrc parishbsd_vaults_enable=YES
-sysrc dbus_enable=YES
-sysrc lightdm_enable=YES
+cat > /etc/os-release <<EOF
+NAME="ParishBSD"
+VERSION="${VERSION}"
+ID=parishbsd
+ID_LIKE=freebsd
+VERSION_ID="${VERSION}"
+PRETTY_NAME="ParishBSD ${VERSION} (FreeBSD ${FREEBSD_VERSION})"
+HOME_URL="https://eliaslucky.codeberg.page/"
+EOF
+printf '%s\n' "${VERSION}" > /etc/parishbsd-release
 
-echo "ParishBSD ${VERSION} provisioned. Reboot to see the full effect."
-echo "Note: this system is not the ISO; /etc/os-release is now ParishBSD’s."
+sysrc dbus_enable="YES"
+sysrc parish_compartments_enable="YES"
+sysrc parishbsd_upgrade_finish_enable="YES"
+sysrc parishbsd_firstboot_enable="YES"
+sysrc pf_enable="YES"
+sysrc devfs_enable="YES"
+
+mkdir -p /var/db/parishbsd
+touch /var/db/parishbsd/firstboot-pending
+/usr/local/bin/parishbsd-apply-de --root / --profile kde-plasma6 || sysrc sddm_enable="YES"
+
+echo "ParishBSD ${VERSION} provisioned. Reboot to start Plasma 6 and first-boot template setup."

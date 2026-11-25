@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Install ParishBSD (text mode)
-Comment=Fallback installer (bsdinstall)
-Exec=xfce4-terminal --title="Install ParishBSD" --command="sudo bsdinstall"
+Comment=Fallback terminal installer (parishbsd-tui-install / bsdinstall)
+Exec=konsole -e sudo /usr/local/sbin/parishbsd-tui-install
 Icon=parishbsd-installer
 Terminal=false
 Categories=System;
