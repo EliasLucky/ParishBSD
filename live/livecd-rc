@@ -1,5 +1,5 @@
 #!/bin/sh
-# livecd-rc — minimal rc for the live environment.
+# livecd-rc  minimal rc for the live environment (KDE Plasma 6 via SDDM).
 set -eu
 PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
 export PATH
@@ -10,8 +10,11 @@ export PATH
 IF=$(ifconfig -l | awk '{print $1}')
 [ -n "$IF" ] && dhclient "$IF" >/dev/null 2>&1 || true
 
+# ---- dbus -----------------------------------------------------------------
+mkdir -p /var/run/dbus
+/usr/local/etc/rc.d/dbus onestart >/dev/null 2>&1 || true
+
 # ---- live user ------------------------------------------------------------
-# Already created by /init, but sudoers for the live user must be present.
 mkdir -p /usr/local/etc/sudoers.d
 cat > /usr/local/etc/sudoers.d/live <<'EOF'
 live ALL=(ALL) NOPASSWD: ALL
@@ -19,38 +22,33 @@ EOF
 chmod 0440 /usr/local/etc/sudoers.d/live
 chown root:wheel /usr/local/etc/sudoers.d/live
 
-# ---- apply the artwork theme and wallpaper to the live session -----------
-# This runs BEFORE lightdm so the greeter and the XFCE session pick up
-# /etc/xdg/... defaults on their first read. If it fails, XFCE still
-# starts with its own defaults — a visible but non-fatal degradation.
+# ---- apply KDE Plasma 6 wallpaper & SDDM theme ---------------------------
 if [ -x /usr/local/bin/parishbsd-theme-detect ]; then
     /usr/local/bin/parishbsd-theme-detect --root / || \
-        echo "[parishbsd-init] theme detection failed; using XFCE defaults"
+        echo "[parishbsd-init] theme detection failed; using Breeze defaults"
 fi
 
-# ---- lightdm autologin ----------------------------------------------------
-mkdir -p /usr/local/etc/lightdm
-cat > /usr/local/etc/lightdm/lightdm.conf <<'EOF'
-[Seat:*]
-autologin-user=live
-autologin-user-timeout=0
-user-session=xfce
-greeter-session=lightdm-gtk-greeter
+# ---- SDDM autologin into KDE Plasma 6 -------------------------------------
+mkdir -p /usr/local/etc/sddm.conf.d
+cat > /usr/local/etc/sddm.conf.d/live-autologin.conf <<'EOF'
+[Autologin]
+User=live
+Session=plasma
 EOF
 
-if [ -x /usr/local/bin/lightdm ]; then
-    echo "[parishbsd-init] starting graphical environment"
-    if /usr/local/bin/lightdm; then
+if [ -x /usr/local/bin/sddm ]; then
+    echo "[parishbsd-init] starting KDE Plasma 6 graphical environment (sddm)"
+    if /usr/local/bin/sddm; then
         exit 0
     fi
-    echo "[parishbsd-init] lightdm failed; falling back to console"
+    echo "[parishbsd-init] sddm failed; falling back to console"
 fi
 
 # ---- console fallback -----------------------------------------------------
 cat <<'EOF'
 
   ParishBSD live console.
-  Type 'bsdinstall' to install to disk (text mode).
+  Type 'parishbsd-tui-install' (or 'bsdinstall') to install to disk.
   Type 'reboot' to reboot.
 
 EOF

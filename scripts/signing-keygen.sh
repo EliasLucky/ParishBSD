@@ -1,5 +1,5 @@
 #!/bin/sh
-# signing-keygen.sh — one-time creation of the ParishBSD release key.
+# signing-keygen.sh  one-time creation of the ParishBSD release key.
 # Run OFFLINE. Never commit the secret key.
 set -eu
 : "${PARISHBSD_KEY_UID:=ParishBSD Release <release@parishbsd.org>}"
