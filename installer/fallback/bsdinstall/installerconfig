@@ -16,23 +16,23 @@ zroot/var/log
 zroot/var/mail
 zroot/var/tmp
 zroot/jails
+zroot/jails/templates
 zroot/jails/app
 zroot/jails/vault
 zroot/jails/containers
+zroot/vault-data
 "
 export ZFSBOOT_SWAP_SIZE="2g"
 
-# ---- accounts -------------------------------------------------------------
-# The volunteer is created by the installer; _parish is created by the
-# guardian package’s pkg-install script.
+# ---- distributions --------------------------------------------------------
 export DISTRIBUTIONS="kernel.txz base.txz"
 export BSDINSTALL_DISTSITE=""
 
 # ---- network --------------------------------------------------------------
-# DHCP by default; the installer’s network screen still runs if the user
+# DHCP by default; the installer's network screen still runs if the user
 # wants to change it.
 export NETCONFIG_DHCP="YES"
 
 # ---- post-install ---------------------------------------------------------
-# This runs inside the new system’s chroot after extraction.
+# This runs inside the new system's chroot after extraction.
 export BSDINSTALL_CHROOT_POSTINSTALL="/usr/local/etc/scripts/parishbsd-postinstall.sh"
