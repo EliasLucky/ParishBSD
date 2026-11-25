@@ -6,31 +6,33 @@
 
 - **Console:** Ctrl+Alt+F2 on the live system drops to a root shell.
   Run `bsdinstall` to install to disk.
-- **Desktop icon:** if X is up and Calamares exited without installing,
-  the desktop shows an "Install (text mode)" launcher.
-
-## Why Calamares is not the only path
-
-Calamares on FreeBSD depends on `sysutils/calamares` and KPMcore; both
-have historically lagged behind Linux. A volunteer must never be left
-without an installer because a port broke. `bsdinstall` ships in FreeBSD
-base and cannot break.
+- **Desktop icon:** if X11 is up and Calamares exited without installing,
+  the application menu / desktop includes an "Install ParishBSD (text mode)" launcher.
 
 ## Calamares configuration
 
 `installer/calamares/` is copied by `iso/phases/04-config.sh` to:
 
-- `settings.conf` → `/usr/local/etc/calamares/settings.conf`
-- `branding/parishbsd/` → `/usr/local/share/calamares/branding/parishbsd/`
-- `modules/unpackfs.conf` → `/usr/local/etc/calamares/modules/unpackfs.conf`
+- `settings.conf` -> `/usr/local/etc/calamares/settings.conf`
+- `branding/parishbsd/` -> `/usr/local/share/calamares/branding/parishbsd/`
+- `modules/packagechooser.conf` -> `/usr/local/etc/calamares/modules/packagechooser.conf`
+- `modules/contextualprocess.conf` -> `/usr/local/etc/calamares/modules/contextualprocess.conf`
+- `modules/unpackfs.conf` -> `/usr/local/etc/calamares/modules/unpackfs.conf`
+- `modules/shellprocess.conf` -> `/usr/local/etc/calamares/modules/shellprocess.conf`
 
-The `unpackfs` source is `/ro-root`, which `live/init.sh` bind-mounts
-read-only from the uzip. This is a clean copy of the same filesystem
+The `unpackfs` source is `/ro-root`, which `live/init.sh` mounts
+read-only from the uzip image. This is a clean copy of the same filesystem
 the user is currently running.
 
-## Post-install
+## Desktop environment selection & first boot
 
-Calamares runs `/usr/local/etc/scripts/parishbsd-postinstall.sh` inside
-the target chroot via the `shellprocess` module. That script creates the
-`_parish` user if the package did not, enables rc services, and sets
-`kern.securelevel=1` in the target's loader.conf.
+Both Calamares (`packagechooser` + `contextualprocess`) and `bsdinstall`
+(`parishbsd-postinstall.sh` via `bsddialog`) let the user choose between:
+
+- **KDE Plasma 6 Desktop (Recommended)** (with `sddm`)
+- **No Desktop Environment (CLI / Server Only)**
+
+Both installers execute `/usr/local/bin/parishbsd-apply-de` cleanly, enable
+`parish_compartments`, `parishbsd_update`, and `parishbsd_firstboot`, and create
+`/var/db/parishbsd/firstboot-pending` so compartment templates initialize
+safely and resumably on first boot rather than blocking installation.
