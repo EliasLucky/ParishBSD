@@ -1,15 +1,17 @@
 # Core packages installed into every ParishBSD image.
-# FreeBSD base is already present from base.txz; do not list it here.
-parishbsd-base
-parishbsd-artwork
+# FreeBSD base is already present from base.txz; OS branding is applied in 04-config.sh.
+parishbsd-backgrounds
 parishbsd-compartments
-parishbsd-guardian
-parishbsd-about
+parishbsd-update
 
-# Desktop
-xfce
-lightdm
-lightdm-gtk-greeter
+# Hardened KDE Plasma 6 desktop (plasma6-discover is intentionally omitted)
+plasma6-plasma
+sddm
+konsole
+dolphin
+kscreen
+xdg-desktop-portal-kde
 dbus
 polkit
 sudo
+libnotify

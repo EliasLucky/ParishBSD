@@ -1,3 +1,6 @@
 # Live-environment-only packages (installer dependencies).
 bsddialog
-gum
+calamares
+qt6-base
+cmake
+ninja

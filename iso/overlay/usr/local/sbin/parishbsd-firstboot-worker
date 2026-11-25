@@ -1,0 +1,188 @@
+#!/bin/sh
+# parishbsd-firstboot-worker  interrupt-safe, per-template atomic builder
+# executed at first boot (via rc.d/parishbsd_firstboot) or resumed via
+# parish-firstboot / parish-firstboot-gui.
+set -eu
+
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+STATE_DIR="/var/db/parishbsd"
+STATE_FILE="$STATE_DIR/firstboot-state.conf"
+PENDING_FLAG="$STATE_DIR/firstboot-pending"
+LOG_DIR="/var/log/parishbsd"
+LOG_FILE="$LOG_DIR/firstboot.log"
+LOCK_FILE="/var/run/parishbsd/firstboot.lock"
+CACHE_DIR="/var/cache/parishbsd"
+SHIPPED_DIR="/usr/local/share/parishbsd/templates"
+TMPL_BUILD="/usr/local/sbin/parish-template-build"
+FETCH_BASE="/usr/local/libexec/parishbsd/parish-fetch-base"
+
+MODE="${1:---boot}"
+
+mkdir -p "$STATE_DIR" "$LOG_DIR" "/var/run/parishbsd" "$CACHE_DIR"
+
+exec >> "$LOG_FILE" 2>&1
+
+log() {
+    printf '%s [firstboot] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"
+}
+
+write_state() {
+    _st="$1"
+    _tot="${2:-0}"
+    _done="${3:-0}"
+    _cur="${4:-}"
+    _err="${5:-}"
+    _tmp="${STATE_FILE}.tmp.$$"
+    {
+        printf 'status=%s\n' "$_st"
+        printf 'total_templates=%s\n' "$_tot"
+        printf 'done_count=%s\n' "$_done"
+        printf 'current_template=%s\n' "$_cur"
+        printf 'last_error=%s\n' "$_err"
+        printf 'updated_at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    } > "$_tmp"
+    chmod 0644 "$_tmp"
+    mv -f "$_tmp" "$STATE_FILE"
+}
+
+notify_desktop() {
+    _title="$1"
+    _body="$2"
+    command -v notify-send >/dev/null 2>&1 || return 0
+    for _sock in /tmp/.X11-unix/X*; do
+        [ -e "$_sock" ] || continue
+        _dnum="${_sock##*X}"
+        _owner=$(stat -f '%Su' "$_sock" 2>/dev/null || true)
+        [ -n "$_owner" ] || continue
+        _uid=$(id -u "$_owner" 2>/dev/null || continue)
+        su -m "$_owner" -c "DISPLAY=:${_dnum} DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${_uid}/bus /usr/local/bin/notify-send -a 'ParishBSD Setup' '${_title}' '${_body}'" >/dev/null 2>&1 || true
+    done
+}
+
+# Re-exec under exclusive lockf so boot daemon and GUI resume never race.
+if [ "${PARISH_FIRSTBOOT_LOCKED:-0}" != "1" ]; then
+    export PARISH_FIRSTBOOT_LOCKED=1
+    exec /usr/bin/lockf -t 2 "$LOCK_FILE" "$0" "$@"
+fi
+
+# Collect shipped, non-hidden templates dynamically.
+SHIPS=""
+TOTAL=0
+if [ -d "$SHIPPED_DIR" ]; then
+    for _tdir in "$SHIPPED_DIR"/*; do
+        [ -d "$_tdir" ] || continue
+        _conf="$_tdir/template.conf"
+        [ -f "$_conf" ] || continue
+        _hid=$(awk -F= '$1=="hidden"{print $2; exit}' "$_conf" 2>/dev/null || true)
+        [ "$_hid" = "1" ] && continue
+        _name=$(basename "$_tdir")
+        SHIPS="$SHIPS $_name"
+        TOTAL=$((TOTAL + 1))
+    done
+fi
+
+if [ "$TOTAL" -eq 0 ]; then
+    log "No shipped templates found; marking first-boot complete."
+    write_state "completed" 0 0 "" ""
+    rm -f "$PENDING_FLAG"
+    exit 0
+fi
+
+# Ensure ZFS dataset zroot/jails/templates exists cleanly.
+if command -v zfs >/dev/null 2>&1 && zfs list -H -o name zroot >/dev/null 2>&1; then
+    zfs list -H -o name zroot/jails >/dev/null 2>&1 || zfs create -o mountpoint=/usr/local/jails zroot/jails || true
+    zfs list -H -o name zroot/jails/templates >/dev/null 2>&1 || zfs create zroot/jails/templates || true
+fi
+
+# Clean any half-finished/interrupted template builds from an unclean shutdown.
+scrub_incomplete_template() {
+    _n="$1"
+    _tconf="/var/db/parishbsd/templates/$_n/template.conf"
+    _tstate=""
+    [ -f "$_tconf" ] && _tstate=$(awk -F= '$1=="state"{print $2; exit}' "$_tconf" 2>/dev/null || true)
+    _ds="zroot/jails/templates/$_n"
+    _mp="/usr/local/jails/templates/$_n"
+
+    # A template is truly complete ONLY if state=ready AND dataset + @base-* snapshot exist.
+    if [ "$_tstate" = "ready" ] && zfs list -H -t snapshot -o name "$_ds" 2>/dev/null | grep -q '@base-'; then
+        return 0
+    fi
+
+    log "Cleaning incomplete template '$_n' (state=${_tstate:-missing}) before rebuild..."
+    [ -d "$_mp/dev" ] && umount -f "$_mp/dev" >/dev/null 2>&1 || true
+    if command -v zfs >/dev/null 2>&1 && zfs list -H -o name "$_ds" >/dev/null 2>&1; then
+        zfs destroy -r "$_ds" >/dev/null 2>&1 || true
+    fi
+    rm -rf "/var/db/parishbsd/templates/$_n" 2>/dev/null || true
+    return 1
+}
+
+DONE=0
+MISSING=""
+for _t in $SHIPS; do
+    if scrub_incomplete_template "$_t"; then
+        DONE=$((DONE + 1))
+    else
+        MISSING="$MISSING $_t"
+    fi
+done
+
+if [ -z "$MISSING" ]; then
+    log "All $TOTAL shipped templates already ready."
+    write_state "completed" "$TOTAL" "$TOTAL" "" ""
+    rm -f "$PENDING_FLAG"
+    exit 0
+fi
+
+# Verify host OS version/arch and pre-fetch verified base.txz once.
+HOST_VER=$(/bin/freebsd-version -u 2>/dev/null | sed 's/-p[0-9][0-9]*$//' || true)
+HOST_ARCH=$(/usr/bin/uname -m 2>/dev/null || echo amd64)
+BASE_TXZ="$CACHE_DIR/base-${HOST_VER}-${HOST_ARCH}.txz"
+
+if [ ! -f "$BASE_TXZ" ] && [ -x "$FETCH_BASE" ] && [ -n "$HOST_VER" ]; then
+    write_state "waiting_network" "$TOTAL" "$DONE" "" ""
+    # Wait briefly at boot for DHCP/DNS to settle if started immediately after rc.d/NETWORKING
+    _tries=6
+    [ "$MODE" = "--resume" ] && _tries=2
+    _fetched=0
+    _i=0
+    while [ "$_i" -lt "$_tries" ]; do
+        _i=$((_i + 1))
+        log "Fetching FreeBSD $HOST_VER ($HOST_ARCH) base archive (attempt $_i/$_tries)..."
+        if "$FETCH_BASE" "$HOST_VER" "$HOST_ARCH" "$CACHE_DIR"; then
+            _fetched=1
+            break
+        fi
+        sleep 5
+    done
+    if [ "$_fetched" -ne 1 ]; then
+        _msg="Could not download FreeBSD base.txz for template creation (check internet connection and retry)."
+        log "ERROR: $_msg"
+        write_state "failed" "$TOTAL" "$DONE" "" "$_msg"
+        exit 1
+    fi
+fi
+
+# Build each missing template atomically.
+for _t in $MISSING; do
+    log "Building shipped template '$_t' ($DONE/$TOTAL complete)..."
+    write_state "running" "$TOTAL" "$DONE" "$_t" ""
+    if "$TMPL_BUILD" "$_t" --source=shipped; then
+        DONE=$((DONE + 1))
+        log "Template '$_t' built successfully."
+    else
+        _msg="Failed while building template '$_t'. You can safely resume later via 'parish-firstboot resume'."
+        log "ERROR: $_msg"
+        scrub_incomplete_template "$_t" >/dev/null 2>&1 || true
+        write_state "failed" "$TOTAL" "$DONE" "$_t" "$_msg"
+        exit 1
+    fi
+done
+
+write_state "completed" "$TOTAL" "$TOTAL" "" ""
+rm -f "$PENDING_FLAG"
+log "All $TOTAL ParishBSD templates initialized successfully."
+notify_desktop "ParishBSD Workspace Ready" "All compartment and vault templates are built and ready to use."
+exit 0

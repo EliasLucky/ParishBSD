@@ -1,0 +1,92 @@
+#!/bin/sh
+# parishbsd-apply-de — apply selected ParishBSD desktop environment profile.
+# Usage: parishbsd-apply-de [--root /] [--profile kde-plasma6|none|...]
+set -eu
+
+ROOT="/"
+PROFILE=""
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --root)
+            ROOT="${2:-/}"; shift 2 ;;
+        --root=*)
+            ROOT="${1#*=}"; shift ;;
+        --profile)
+            PROFILE="${2:-}"; shift 2 ;;
+        --profile=*)
+            PROFILE="${1#*=}"; shift ;;
+        *)
+            echo "parishbsd-apply-de: unknown argument '$1'" >&2
+            exit 2 ;;
+    esac
+done
+
+[ "$ROOT" != "/" ] && ROOT="${ROOT%/}"
+PROFILE_DIR="${ROOT%/}/usr/local/share/parishbsd/de-profiles"
+STATE_FILE="${ROOT%/}/var/db/parishbsd/selected-de"
+
+if [ -z "$PROFILE" ] && [ -f "$STATE_FILE" ]; then
+    PROFILE=$(tr -d '[:space:]' < "$STATE_FILE" 2>/dev/null || true)
+fi
+[ -z "$PROFILE" ] && PROFILE="kde-plasma6"
+
+PROFILE_FILE=""
+if [ -d "$PROFILE_DIR" ]; then
+    for _p in "$PROFILE_DIR"/*.profile; do
+        [ -f "$_p" ] || continue
+        _id=$(awk -F= '/^DE_ID=/{ gsub(/"/, "", $2); print $2; exit }' "$_p" 2>/dev/null || true)
+        if [ "$_id" = "$PROFILE" ]; then
+            PROFILE_FILE="$_p"
+            break
+        fi
+    done
+fi
+
+if [ -z "$PROFILE_FILE" ]; then
+    echo "parishbsd-apply-de: profile '$PROFILE' not found; falling back to kde-plasma6" >&2
+    PROFILE="kde-plasma6"
+    DE_DISPLAY_MANAGER="sddm"
+    DE_PACKAGES=""
+else
+    DE_ID=""
+    DE_DISPLAY_MANAGER="none"
+    DE_PACKAGES=""
+    # shellcheck disable=SC1090
+    . "$PROFILE_FILE"
+fi
+
+mkdir -p "${ROOT%/}/var/db/parishbsd"
+printf '%s\n' "$PROFILE" > "$STATE_FILE"
+
+SYSRC_CMD="sysrc"
+if [ "$ROOT" != "/" ]; then
+    SYSRC_CMD="sysrc -R $ROOT"
+fi
+
+# Reset known display managers cleanly before enabling the selected one
+for _dm in sddm lightdm gdm; do
+    $SYSRC_CMD "${_dm}_enable=NO" >/dev/null 2>&1 || true
+done
+
+if [ "${DE_DISPLAY_MANAGER:-none}" != "none" ] && [ -n "${DE_DISPLAY_MANAGER:-}" ]; then
+    $SYSRC_CMD "${DE_DISPLAY_MANAGER}_enable=YES" >/dev/null 2>&1 || true
+fi
+
+if [ "$PROFILE" = "none" ]; then
+    # Disable GUI autostart prompts on headless/CLI-only installations
+    rm -f "${ROOT%/}/usr/local/etc/xdg/autostart/parishbsd-firstboot.desktop" \
+          "${ROOT%/}/usr/local/etc/xdg/autostart/parish-update-tray.desktop" 2>/dev/null || true
+    echo "parishbsd-apply-de: configured CLI-only profile (no display manager)."
+else
+    # Install optional DE-specific overlay if supplied
+    _cfg_dir="${ROOT%/}/usr/local/share/parishbsd/de-configs/${PROFILE}"
+    if [ -d "$_cfg_dir" ]; then
+        cp -Rp "$_cfg_dir/." "${ROOT%/}/" 2>/dev/null || true
+    fi
+    # Apply KDE Plasma 6 wallpaper & SDDM theme detection if applicable
+    if [ "$PROFILE" = "kde-plasma6" ] && [ -x "${ROOT%/}/usr/local/bin/parishbsd-theme-detect" ]; then
+        "${ROOT%/}/usr/local/bin/parishbsd-theme-detect" --root "$ROOT" || true
+    fi
+    echo "parishbsd-apply-de: configured '$PROFILE' (display manager: ${DE_DISPLAY_MANAGER:-none})."
+fi

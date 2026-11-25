@@ -1,0 +1,7 @@
+[Basic Settings]
+Indexing-Enabled=true
+
+[General]
+exclude folders[$e]=/usr/local/jails,/var/parishbsd,/var/db/parishbsd,/tmp,/var/tmp
+index hidden folders=false
+only basic indexing=true

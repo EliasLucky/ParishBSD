@@ -1,5 +1,5 @@
 SHELL=/bin/sh
-PATH=/etc:/bin:/sbin:/usr/bin:/usr/sbin
+PATH=/etc:/bin:/sbin:/usr/bin:/usr/sbin:/usr/local/bin:/usr/local/sbin
 
-# ParishBSD vault idle check.
-*/5 * * * * root /usr/local/parishbsd/scripts/vault-idle-check.sh >/dev/null 2>&1
+# ParishBSD background update metadata refresh (never auto-installs or reboots).
+0 */6 * * * root /usr/local/sbin/parishupd-check >/dev/null 2>&1

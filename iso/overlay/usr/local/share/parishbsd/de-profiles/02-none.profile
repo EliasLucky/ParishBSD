@@ -1,0 +1,8 @@
+DE_ID="none"
+DE_NAME="No Desktop Environment (CLI / Server Only)"
+DE_DEFAULT="no"
+DE_DESCRIPTION="Terminal-only installation with full ZFS compartment isolation, parishctl CLI, parish-update CLI, and SSH/console management. Ideal for servers, headless appliances, or custom window managers installed later."
+DE_MIN_SPECS="Minimum: 64-bit x86_64 CPU (1+ core), 1 GB RAM (2 GB recommended), 8 GB disk"
+DE_PACKAGES=""
+DE_DISPLAY_MANAGER="none"
+DE_SESSION="console"

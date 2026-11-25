@@ -1,6 +1,7 @@
 #!/bin/sh
 # 03-packages.sh - build parishbsd-* from parishbsd-ports, install
-# everything into the chroot, sign the local repo.
+# everything into the chroot, sign build repo, and configure clean runtime
+# Codeberg pkg repos (never leaking file:// build paths).
 set -eu
 . "$REPO/scripts/lib.sh"
 require_root
@@ -13,7 +14,6 @@ mkdir -p "$ROOT/etc"
 cp /etc/resolv.conf "$ROOT/etc/resolv.conf" || \
     die "cannot copy /etc/resolv.conf into chroot; DNS will fail"
 
-# Ensure the default FreeBSD repo config exists inside the chroot.
 mkdir -p "$ROOT/etc/pkg"
 if [ ! -f "$ROOT/etc/pkg/FreeBSD.conf" ]; then
     cat > "$ROOT/etc/pkg/FreeBSD.conf" <<EOF
@@ -27,10 +27,6 @@ FreeBSD: {
 EOF
 fi
 
-# Disable the kmods repository. The build chroot does not install kernel
-# modules, and the kmods_quarterly_${VERSION_MINOR} repo does not exist
-# for every minor release. Leaving it enabled causes pkg bootstrap to
-# fail with "Not found" after the ports repo succeeds.
 cat > "$ROOT/etc/pkg/FreeBSD-kmods.conf" <<EOF
 FreeBSD-kmods: {
   url: "pkg+https://pkg.FreeBSD.org/\${ABI}/kmods_quarterly_\${VERSION_MINOR}",
@@ -42,10 +38,6 @@ FreeBSD-kmods: {
 EOF
 
 # ---- mount devfs so pkg can open /dev/null ------------------------------
-# pkg(8) requires /dev/null. A freshly extracted base.txz has an empty
-# /dev, so mount the host's devfs for the duration of the bootstrap and
-# package installation. Unmount before the phase exits so the device
-# tree does not leak into the final image.
 mkdir -p "$ROOT/dev"
 if ! mount | grep -q "on $ROOT/dev "; then
     mount -t devfs devfs "$ROOT/dev" || \
@@ -55,7 +47,6 @@ else
     _devfs_mounted=0
 fi
 
-# Ensure the mount is cleaned up no matter how the phase exits.
 trap 'if [ "${_devfs_mounted:-0}" -eq 1 ]; then umount "$ROOT/dev" 2>/dev/null || true; fi' EXIT INT TERM
 
 # ---- bootstrap pkg in the target ----------------------------------------
@@ -64,17 +55,17 @@ if [ ! -x "$ROOT/usr/local/sbin/pkg-static" ]; then
     pkg -c "$ROOT" bootstrap -f || die "pkg bootstrap failed"
 fi
 
-# ---- build parishbsd-* packages (unless a remote repo is configured) ----
+# ---- build parishbsd-* packages (unless a build-time remote repo is set) -
+_build_repo_url=""
+_sig_type="pubkey"
+_pubkey_path="/usr/local/etc/pkg/parishbsd.pub"
+
 if [ -n "$PARISHBSD_PKG_REPO" ]; then
-    log "using remote pkg repo: $PARISHBSD_PKG_REPO"
-    _repo_url="$PARISHBSD_PKG_REPO"
-    _sig_type="pubkey"
-    _pubkey_path="/etc/pkg/parishbsd.pub"
-    # The caller must have placed the pubkey already; we verify.
+    log "using remote build pkg repo: $PARISHBSD_PKG_REPO"
+    _build_repo_url="$PARISHBSD_PKG_REPO"
     [ -f "$REPO/keys/pkg.pub" ] || \
         die "remote repo configured but keys/pkg.pub is missing"
-    mkdir -p "$ROOT/etc/pkg"
-    atomic_install "$REPO/keys/pkg.pub" "$ROOT/etc/pkg/parishbsd.pub" 0644
+    _pkg_pub="$REPO/keys/pkg.pub"
 else
     [ -n "$PARISHBSD_PORTS_DIR" ] || die "PARISHBSD_PORTS_DIR is not set"
     [ -d "$PARISHBSD_PORTS_DIR" ] || die "ports dir missing: $PARISHBSD_PORTS_DIR"
@@ -82,7 +73,6 @@ else
     _pkg_repo_dir="$BUILD_DIR/pkg-repo"
     mkdir -p "$_pkg_repo_dir"
 
-    # ---- pkg signing key -------------------------------------------------
     if [ -f "$REPO/keys/pkg.sec" ] && [ -f "$REPO/keys/pkg.pub" ]; then
         _pkg_key="$REPO/keys/pkg.sec"
         _pkg_pub="$REPO/keys/pkg.pub"
@@ -101,7 +91,6 @@ else
         fi
     fi
 
-    # ---- build each port from iso/packages/parishbsd.txt ------------------
     _list="$REPO/iso/packages/parishbsd.txt"
     [ -f "$_list" ] || die "missing port list: $_list"
 
@@ -117,34 +106,34 @@ else
               make package ) || die "make package failed: $_port"
     done < "$_list"
 
-    # ---- sign the local repo ---------------------------------------------
-    log "signing local repo with $(basename "$_pkg_key")"
+    log "signing local build repo with $(basename "$_pkg_key")"
     pkg repo "$_pkg_repo_dir" "$_pkg_key" || die "pkg repo sign failed"
 
-    _repo_url="file://$_pkg_repo_dir"
-    _sig_type="pubkey"
-    _pubkey_path="/etc/pkg/parishbsd.pub"
-
-    # Copy the pubkey into the target and record it for later debug.
-    mkdir -p "$ROOT/etc/pkg"
-    atomic_install "$_pkg_pub" "$ROOT/etc/pkg/parishbsd.pub" 0644
+    _build_repo_url="file://$_pkg_repo_dir"
     cp "$_pkg_pub" "$OUT/pkg-key.pub" 2>/dev/null || true
 fi
 
-# ---- pkg repos in the target --------------------------------------------
+# Install public verification key into the target
+mkdir -p "$ROOT/usr/local/etc/pkg" "$ROOT/etc/pkg"
+atomic_install "$_pkg_pub" "$ROOT/usr/local/etc/pkg/parishbsd.pub" 0644
+atomic_install "$_pkg_pub" "$ROOT/etc/pkg/parishbsd.pub" 0644
+
+# ---- temporary build-time repo configuration -----------------------------
 mkdir -p "$ROOT/usr/local/etc/pkg/repos"
 
 cat > "$ROOT/usr/local/etc/pkg/repos/FreeBSD.conf" <<EOF
 FreeBSD: {
-  url: "pkg+http://pkg.FreeBSD.org/\${ABI}/latest",
+  url: "pkg+https://pkg.FreeBSD.org/\${ABI}/quarterly",
   mirror_type: "srv",
+  signature_type: "fingerprints",
+  fingerprints: "/usr/share/keys/pkg",
   enabled: yes
 }
 EOF
 
 cat > "$ROOT/usr/local/etc/pkg/repos/ParishBSD.conf" <<EOF
 ParishBSD: {
-  url: "${_repo_url}",
+  url: "${_build_repo_url}",
   mirror_type: "none",
   signature_type: "${_sig_type}",
   pubkey: "${_pubkey_path}",
@@ -153,14 +142,30 @@ ParishBSD: {
 EOF
 
 # ---- install package lists ----------------------------------------------
-for _list in base extras; do
+for _list in base extras live; do
     _file="$REPO/iso/packages/${_list}.txt"
     [ -f "$_file" ] || continue
+    _pkgs=$(grep -v '^#' "$_file" | grep -v '^[[:space:]]*$' || true)
+    [ -n "$_pkgs" ] || continue
     log "installing package list: $_list"
-    # shellcheck disable=SC2046
-    pkg -c "$ROOT" install -y -r ParishBSD -r FreeBSD \
-        $(grep -v '^#' "$_file" | grep -v '^$') || \
+    # shellcheck disable=SC2086
+    pkg -c "$ROOT" install -y -r ParishBSD -r FreeBSD $_pkgs || \
         die "pkg install failed for $_list"
 done
 
-log "packages installed"
+# ---- sanitize ParishBSD.conf for shipped ISO & installed systems --------
+# Never leave builder file:// paths in the target OS image; point to the
+# Codeberg-hosted parishbsd-ports pkg repository.
+_runtime_url="${PARISHBSD_RUNTIME_PKG_REPO:-https://codeberg.org/EliasLucky/parishbsd-ports/releases/download/pkg-repo/\${ABI}}"
+cat > "$ROOT/usr/local/etc/pkg/repos/ParishBSD.conf" <<EOF
+ParishBSD: {
+  url: "${_runtime_url}",
+  mirror_type: "none",
+  signature_type: "pubkey",
+  pubkey: "/usr/local/etc/pkg/parishbsd.pub",
+  enabled: yes,
+  priority: 10
+}
+EOF
+
+log "packages installed and runtime Codeberg repo configured"
