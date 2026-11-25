@@ -1,4 +1,5 @@
-# Optional packages; safe to remove.
-thunar
-mousepad
-ristretto
+# Optional KDE utilities; safe to remove.
+ark
+okular
+gwenview
+kcalc

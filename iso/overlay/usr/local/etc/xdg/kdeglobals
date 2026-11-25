@@ -1,0 +1,11 @@
+[General]
+ColorScheme=BreezeLight
+
+[KDE Action Restrictions][$i]
+ghns=false
+action/ghns=false
+run_desktop_action=true
+shell_access=true
+
+[KFileDialog Settings]
+Show hidden files=false

@@ -1,17 +1,28 @@
 #!/bin/sh
-# 04-config.sh - apply the overlay and distro configuration.
+# 04-config.sh - apply the overlay, KDE Plasma 6 hardening, Calamares +
+# bsdinstall dual-installer parity, and first-boot initialization files.
 set -eu
 . "$REPO/scripts/lib.sh"
 require_root
 
-# ---- overlay files ------------------------------------------------------
+# ---- overlay files (preserving executable scripts/rc.d/sbin modes) ------
 _overlay="$REPO/iso/overlay"
 if [ -d "$_overlay" ]; then
     ( cd "$_overlay" && find . -type f -print ) | while IFS= read -r _rel; do
-        _src="$_overlay/$_rel"
-        _dst="$ROOT/$_rel"
+        _clean_rel="${_rel#./}"
+        _src="$_overlay/$_clean_rel"
+        _dst="$ROOT/$_clean_rel"
         mkdir -p "$(dirname "$_dst")"
-        atomic_install "$_src" "$_dst" 0644
+        _mode=0644
+        case "$_clean_rel" in
+            usr/local/bin/*|usr/local/sbin/*|usr/local/etc/rc.d/*|usr/local/libexec/*)
+                _mode=0755
+                ;;
+            *)
+                [ -x "$_src" ] && _mode=0755
+                ;;
+        esac
+        atomic_install "$_src" "$_dst" "$_mode"
     done
 fi
 
@@ -31,12 +42,13 @@ if [ -d "$_cal" ]; then
 
     atomic_install "$_cal/settings.conf" \
         "$ROOT/usr/local/etc/calamares/settings.conf" 0644
-    atomic_install "$_cal/modules/unpackfs.conf" \
-        "$ROOT/usr/local/etc/calamares/modules/unpackfs.conf" 0644
-    atomic_install "$_cal/modules/shellprocess.conf" \
-        "$ROOT/usr/local/etc/calamares/modules/shellprocess.conf" 0644
 
-    # Branding assets (some optional).
+    for _mod in "$_cal"/modules/*.conf; do
+        [ -f "$_mod" ] || continue
+        atomic_install "$_mod" \
+            "$ROOT/usr/local/etc/calamares/modules/$(basename "$_mod")" 0644
+    done
+
     for _f in "$_cal"/branding/parishbsd/branding.desc \
               "$_cal"/branding/parishbsd/logo.png \
               "$_cal"/branding/parishbsd/wallpaper.png; do
@@ -45,42 +57,22 @@ if [ -d "$_cal" ]; then
             "$ROOT/usr/local/share/calamares/branding/parishbsd/$(basename "$_f")" 0644
     done
 
-    # Locate the theme installed by parishbsd-artwork.
-    _theme_dir=""
-    if [ -d "$ROOT/usr/local/share/themes" ]; then
-        for _d in "$ROOT/usr/local/share/themes"/*; do
-            [ -d "$_d" ] || continue
-            if [ -f "$_d/gtk.css" ]; then
-                _theme_dir="$_d"
-                break
-            fi
-        done
-    fi
-
     _qss_out="$ROOT/usr/local/share/calamares/branding/parishbsd/stylesheet.qss"
     _template="$REPO/installer/calamares/branding/parishbsd/stylesheet.qss.in"
 
-    if [ -n "$_theme_dir" ] && [ -f "$_template" ]; then
-        log "generating Calamares QSS from $_theme_dir"
+    if [ -f "$_template" ]; then
+        log "generating Calamares Cobalt QSS"
         python3 "$REPO/scripts/generate-calamares-qss.py" \
-            --theme-dir "$_theme_dir" \
             --template "$_template" \
             --output "$_qss_out" \
             --runtime-prefix /usr/local || \
             die "QSS generation failed"
         _size=$(wc -c < "$_qss_out" | tr -d ' ')
         [ "$_size" -gt 200 ] || die "generated QSS is too small ($_size bytes)"
-    else
-        warn "theme or template missing; installing fallback Calamares QSS"
-        cat > "$_qss_out" <<'FALLBACK'
-#sidebarApp { background: #1b3b5f; }
-#sidebarMenuApp, #sidebarMenuApp QLabel { color: #ffffff; }
-QPushButton { border: 1px solid #a0a0a0; border-radius: 4px; padding: 6px 14px; }
-FALLBACK
     fi
 fi
 
-# ---- bsdinstall (fallback) ---------------------------------------------
+# ---- bsdinstall + parishbsd-tui-install (fallback TUI) -----------------
 _fb="$REPO/installer/fallback/bsdinstall"
 if [ -d "$_fb" ]; then
     mkdir -p "$ROOT/usr/local/etc/scripts"
@@ -95,16 +87,19 @@ if [ -d "$_fb" ]; then
     fi
 fi
 
-# ---- XFCE theme templates ----------------------------------------------
-_template_src="$REPO/iso/overlay/etc/xdg/xfce4/xfconf/xfce-perchannel-xml.template"
-_template_dst="$ROOT/etc/xdg/xfce4/xfconf/xfce-perchannel-xml.template"
-if [ -d "$_template_src" ]; then
-    mkdir -p "$_template_dst"
-    cp -R "$_template_src/." "$_template_dst/"
+mkdir -p "$ROOT/usr/local/sbin" "$ROOT/usr/local/bin"
+if [ -f "$REPO/live/parishbsd-tui-install" ]; then
+    atomic_install "$REPO/live/parishbsd-tui-install" \
+        "$ROOT/usr/local/sbin/parishbsd-tui-install" 0755
 fi
 
+# ---- KDE Plasma 6 + SDDM wallpaper & theme setup -----------------------
 atomic_install "$REPO/live/parishbsd-theme-detect.sh" \
     "$ROOT/usr/local/bin/parishbsd-theme-detect" 0755
+
+if [ -x "$ROOT/usr/local/bin/parishbsd-theme-detect" ]; then
+    chroot_run /usr/local/bin/parishbsd-theme-detect --root / || true
+fi
 
 # ---- live launchers ----------------------------------------------------
 for _d in \

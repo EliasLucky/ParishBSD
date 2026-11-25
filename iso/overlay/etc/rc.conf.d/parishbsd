@@ -1,2 +1,2 @@
 # Placeholder for ParishBSD-specific rc.conf overrides.
-# Kept separate so `pkg upgrade` of parishbsd-base does not clobber it.
+# Kept separate so OS or package upgrades do not clobber local settings.

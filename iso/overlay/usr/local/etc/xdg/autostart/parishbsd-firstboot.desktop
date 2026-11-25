@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=ParishBSD First-Time Setup
+Comment=Shows progress while ParishBSD initializes compartment templates
+Exec=/usr/local/bin/parish-firstboot-gui --autostart
+Icon=parishbsd
+Terminal=false
+X-GNOME-Autostart-enabled=true
+X-KDE-autostart-phase=2
+NoDisplay=true

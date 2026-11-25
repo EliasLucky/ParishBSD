@@ -1,0 +1,31 @@
+#!/bin/sh
+# parish-firstboot-status  CLI monitor/resume companion to parish-firstboot-gui.
+set -eu
+
+STATE_FILE="/var/db/parishbsd/firstboot-state.conf"
+LOG_FILE="/var/log/parishbsd/firstboot.log"
+
+case "${1:-}" in
+    --retry|--resume)
+        if [ "$(id -u)" -eq 0 ]; then
+            exec /usr/local/sbin/parishbsd-firstboot-worker --resume --foreground
+        else
+            exec /usr/local/bin/pkexec /usr/local/sbin/parishbsd-firstboot-worker --resume --foreground
+        fi
+        ;;
+    --follow|-f)
+        [ -f "$LOG_FILE" ] || { echo "No first-boot log yet at $LOG_FILE"; exit 0; }
+        exec tail -f "$LOG_FILE"
+        ;;
+esac
+
+if [ ! -f "$STATE_FILE" ]; then
+    if [ -f /var/db/parishbsd/firstboot.done ]; then
+        echo "ParishBSD First-Boot Setup: completed."
+    else
+        echo "ParishBSD First-Boot Setup: pending (run 'parish-firstboot-status --retry' to start)."
+    fi
+    exit 0
+fi
+
+cat "$STATE_FILE"

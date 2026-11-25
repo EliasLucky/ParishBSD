@@ -1,0 +1,8 @@
+DE_ID="kde-plasma6"
+DE_NAME="KDE Plasma 6 Desktop (Default)"
+DE_DEFAULT="yes"
+DE_DESCRIPTION="Full hardened desktop workspace with Dolphin, Konsole, SDDM login screen, and graphical ParishBSD System Updater & Compartment Manager. Recommended for workstations, office PCs, and daily users."
+DE_MIN_SPECS="Minimum: 64-bit x86_64 CPU (2+ cores), 4 GB RAM (8 GB recommended), OpenGL 2.0 graphics, 20 GB disk"
+DE_PACKAGES="plasma6-plasma sddm konsole dolphin kscreen xdg-desktop-portal-kde"
+DE_DISPLAY_MANAGER="sddm"
+DE_SESSION="plasma"
