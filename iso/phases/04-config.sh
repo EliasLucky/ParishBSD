@@ -26,9 +26,39 @@ if [ -d "$_overlay" ]; then
     done
 fi
 
-# ---- assert parishbsd-base actually installed --------------------------
+# ---- OS branding (/etc/os-release and /etc/parishbsd-release) -----------
+_parish_ver="${VERSION:-1.0.6}"
+_freebsd_ver="${FREEBSD_VERSION:-15.1-RELEASE}"
+mkdir -p "$ROOT/etc"
+
+if [ ! -f "$ROOT/etc/os-release" ] || ! grep -q '^ID=parishbsd$' "$ROOT/etc/os-release" 2>/dev/null; then
+    _osr_tmp="$ROOT/etc/.os-release.tmp.$$"
+    cat > "$_osr_tmp" <<EOF
+NAME="ParishBSD"
+VERSION="${_parish_ver}"
+ID=parishbsd
+ID_LIKE=freebsd
+VERSION_ID="${_parish_ver}"
+PRETTY_NAME="ParishBSD ${_parish_ver} (FreeBSD ${_freebsd_ver})"
+HOME_URL="https://eliaslucky.codeberg.page/"
+EOF
+    chmod 0644 "$_osr_tmp"
+    mv -f "$_osr_tmp" "$ROOT/etc/os-release"
+fi
+
+if [ ! -f "$ROOT/etc/parishbsd-release" ]; then
+    _pr_tmp="$ROOT/etc/.parishbsd-release.tmp.$$"
+    cat > "$_pr_tmp" <<EOF
+PARISHBSD_VERSION="${_parish_ver}"
+FREEBSD_BASE_VERSION="${_freebsd_ver}"
+EOF
+    chmod 0644 "$_pr_tmp"
+    mv -f "$_pr_tmp" "$ROOT/etc/parishbsd-release"
+fi
+
+# ---- assert OS branding is present -------------------------------------
 [ -f "$ROOT/etc/os-release" ] || \
-    die "/etc/os-release missing; is parishbsd-base installed?"
+    die "/etc/os-release missing; branding generation failed"
 grep -q '^ID=parishbsd$' "$ROOT/etc/os-release" || \
     die "/etc/os-release does not identify as parishbsd"
 [ -f "$ROOT/etc/parishbsd-release" ] || \

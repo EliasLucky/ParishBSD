@@ -1,5 +1,5 @@
 #!/bin/sh
-# parishbsd-firstboot-worker  interrupt-safe, per-template atomic builder
+# parishbsd-firstboot-worker — interrupt-safe, per-template atomic builder
 # executed at first boot (via rc.d/parishbsd_firstboot) or resumed via
 # parish-firstboot / parish-firstboot-gui.
 set -eu
@@ -96,6 +96,33 @@ if command -v zfs >/dev/null 2>&1 && zfs list -H -o name zroot >/dev/null 2>&1; 
     zfs list -H -o name zroot/jails/templates >/dev/null 2>&1 || zfs create zroot/jails/templates || true
 fi
 
+# Clean stale download temp files and partial base-* ZFS datasets missing @extracted
+# so interrupted base extraction never leaves parish-template-build stuck.
+scrub_incomplete_base() {
+    rm -f "$CACHE_DIR"/.base-*.txz.tmp.* \
+          "$CACHE_DIR"/.MANIFEST.*.tmp.* \
+          "$CACHE_DIR"/.sha256-*.tmp.* 2>/dev/null || true
+
+    if ! pgrep -x parish-template-build >/dev/null 2>&1; then
+        rm -f /var/run/parishbsd/template-build-*.pid 2>/dev/null || true
+    fi
+
+    if command -v zfs >/dev/null 2>&1 && zfs list -H -o name zroot/jails/templates >/dev/null 2>&1; then
+        zfs list -H -r -d 1 -o name zroot/jails/templates 2>/dev/null | while IFS= read -r _bds; do
+            case "$_bds" in
+                zroot/jails/templates/base-*)
+                    if ! zfs list -H -t snapshot -o name "${_bds}@extracted" >/dev/null 2>&1; then
+                        log "Cleaning incomplete base cache dataset '$_bds' (missing @extracted)..."
+                        _bmp=$(zfs get -H -o value mountpoint "$_bds" 2>/dev/null || true)
+                        [ -n "$_bmp" ] && [ -d "$_bmp/dev" ] && umount -f "$_bmp/dev" >/dev/null 2>&1 || true
+                        zfs destroy -r "$_bds" >/dev/null 2>&1 || true
+                    fi
+                    ;;
+            esac
+        done || true
+    fi
+}
+
 # Clean any half-finished/interrupted template builds from an unclean shutdown.
 scrub_incomplete_template() {
     _n="$1"
@@ -116,8 +143,11 @@ scrub_incomplete_template() {
         zfs destroy -r "$_ds" >/dev/null 2>&1 || true
     fi
     rm -rf "/var/db/parishbsd/templates/$_n" 2>/dev/null || true
+    rm -f "/var/run/parishbsd/template-build-${_n}.pid" 2>/dev/null || true
     return 1
 }
+
+scrub_incomplete_base
 
 DONE=0
 MISSING=""

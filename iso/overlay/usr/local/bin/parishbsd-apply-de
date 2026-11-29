@@ -76,7 +76,27 @@ fi
 if [ "$PROFILE" = "none" ]; then
     # Disable GUI autostart prompts on headless/CLI-only installations
     rm -f "${ROOT%/}/usr/local/etc/xdg/autostart/parishbsd-firstboot.desktop" \
-          "${ROOT%/}/usr/local/etc/xdg/autostart/parish-update-tray.desktop" 2>/dev/null || true
+          "${ROOT%/}/usr/local/etc/xdg/autostart/parish-update-tray.desktop" \
+          "${ROOT%/}/usr/local/etc/xdg/autostart/parishbsd-installer.desktop" \
+          "${ROOT%/}/usr/local/etc/sddm.conf.d/live-autologin.conf" 2>/dev/null || true
+
+    # Strip desktop-only packages from unpacked rootfs so CLI/server installs stay lean,
+    # while keeping parishbsd-compartments, parishbsd-update, dbus, polkit, and sudo intact.
+    if command -v pkg >/dev/null 2>&1; then
+        _pkg_cmd="pkg"
+        [ "$ROOT" != "/" ] && _pkg_cmd="pkg -c $ROOT"
+        _prune=""
+        for _dp in plasma6-plasma sddm konsole dolphin kscreen xdg-desktop-portal-kde ark okular gwenview kcalc calamares; do
+            if $_pkg_cmd info -e "$_dp" >/dev/null 2>&1; then
+                _prune="${_prune} ${_dp}"
+            fi
+        done
+        if [ -n "$_prune" ]; then
+            # shellcheck disable=SC2086
+            $_pkg_cmd delete -y $_prune >/dev/null 2>&1 || true
+            $_pkg_cmd autoremove -y >/dev/null 2>&1 || true
+        fi
+    fi
     echo "parishbsd-apply-de: configured CLI-only profile (no display manager)."
 else
     # Install optional DE-specific overlay if supplied

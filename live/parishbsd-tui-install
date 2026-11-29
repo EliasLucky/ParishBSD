@@ -1,5 +1,5 @@
 #!/bin/sh
-# parishbsd-tui-install  bsddialog wrapper around bsdinstall offering full
+# parishbsd-tui-install — bsddialog wrapper around bsdinstall offering full
 # Desktop Environment selection parity with the Calamares installer.
 set -eu
 
@@ -18,9 +18,9 @@ select_desktop_environment() {
         return 0
     fi
 
-    _args=""
     _info="Choose the Desktop Environment to install on your target system:\n\n"
     _count=0
+    set --
     for _p in "$PROFILE_DIR"/*.profile; do
         [ -f "$_p" ] || continue
         DE_ID=""; DE_NAME=""; DE_DEFAULT="no"; DE_DESCRIPTION=""; DE_MIN_SPECS=""
@@ -30,7 +30,7 @@ select_desktop_environment() {
         _state="off"
         [ "$DE_DEFAULT" = "yes" ] && _state="on"
         _info="${_info}* ${DE_NAME}: ${DE_DESCRIPTION} (${DE_MIN_SPECS})\n\n"
-        _args="${_args} '${DE_ID}' '${DE_NAME} (${DE_MIN_SPECS})' '${_state}'"
+        set -- "$@" "$DE_ID" "${DE_NAME} (${DE_MIN_SPECS})" "$_state"
         _count=$((_count + 1))
     done
 
@@ -42,7 +42,8 @@ select_desktop_environment() {
     bsddialog --title "ParishBSD Hardware & Edition Guide" \
               --msgbox "$_info" 20 76 || true
 
-    _choice=$(eval "bsddialog --stdout --title 'ParishBSD Desktop Environment' --radiolist 'Select environment:' 16 78 $_count $_args") || exit 1
+    _choice=$(bsddialog --stdout --title "ParishBSD Desktop Environment" \
+        --radiolist "Select environment:" 18 78 "$_count" "$@") || exit 1
     [ -n "$_choice" ] || _choice="kde-plasma6"
     printf '%s\n' "$_choice" > "$SEL_TMP"
 }
@@ -56,12 +57,33 @@ fi
 
 bsdinstall
 
-# Propagate chosen DE & apply if bsdinstall mounted /mnt or left zroot ready
+# Propagate chosen DE & apply inside target root (mount zroot/ROOT/default temporarily if bsdinstall unmounted /mnt)
 _chosen=$(tr -d '[:space:]' < "$SEL_TMP" 2>/dev/null || printf 'kde-plasma6')
-if [ -d "$CHROOT_DIR/var/db" ]; then
-    mkdir -p "$CHROOT_DIR/var/db/parishbsd"
-    printf '%s\n' "$_chosen" > "$CHROOT_DIR/var/db/parishbsd/selected-de"
-    if [ -x "$CHROOT_DIR/usr/local/bin/parishbsd-apply-de" ]; then
-        chroot "$CHROOT_DIR" /usr/local/bin/parishbsd-apply-de --root / --profile "$_chosen" || true
+_mounted_tmp=0
+_target="$CHROOT_DIR"
+
+if [ ! -d "$_target/var/db" ] && command -v zfs >/dev/null 2>&1; then
+    if zfs list -H -o name zroot/ROOT/default >/dev/null 2>&1; then
+        _tmp_mnt="/tmp/parishbsd-postinstall-mnt.$$"
+        mkdir -p "$_tmp_mnt"
+        if mount -t zfs zroot/ROOT/default "$_tmp_mnt" 2>/dev/null; then
+            _target="$_tmp_mnt"
+            _mounted_tmp=1
+        else
+            rmdir "$_tmp_mnt" 2>/dev/null || true
+        fi
     fi
+fi
+
+if [ -d "$_target/var/db" ]; then
+    mkdir -p "$_target/var/db/parishbsd"
+    printf '%s\n' "$_chosen" > "$_target/var/db/parishbsd/selected-de"
+    if [ -x "$_target/usr/local/bin/parishbsd-apply-de" ]; then
+        chroot "$_target" /usr/local/bin/parishbsd-apply-de --root / --profile "$_chosen" || true
+    fi
+fi
+
+if [ "$_mounted_tmp" -eq 1 ]; then
+    umount "$_target" 2>/dev/null || true
+    rmdir "$_target" 2>/dev/null || true
 fi
