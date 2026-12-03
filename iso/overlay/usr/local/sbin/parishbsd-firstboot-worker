@@ -1,5 +1,5 @@
 #!/bin/sh
-# parishbsd-firstboot-worker — interrupt-safe, per-template atomic builder
+# parishbsd-firstboot-worker  interrupt-safe, per-template atomic builder
 # executed at first boot (via rc.d/parishbsd_firstboot) or resumed via
 # parish-firstboot / parish-firstboot-gui.
 set -eu

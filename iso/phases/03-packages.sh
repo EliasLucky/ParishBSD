@@ -60,11 +60,15 @@ _build_repo_url=""
 _sig_type="pubkey"
 _pubkey_path="/usr/local/etc/pkg/parishbsd.pub"
 
+_valid_pubkey() {
+    [ -f "$1" ] && grep -q 'BEGIN PUBLIC KEY' "$1" 2>/dev/null
+}
+
 if [ -n "$PARISHBSD_PKG_REPO" ]; then
     log "using remote build pkg repo: $PARISHBSD_PKG_REPO"
     _build_repo_url="$PARISHBSD_PKG_REPO"
-    [ -f "$REPO/keys/pkg.pub" ] || \
-        die "remote repo configured but keys/pkg.pub is missing"
+    _valid_pubkey "$REPO/keys/pkg.pub" || \
+        die "remote repo configured but keys/pkg.pub is missing or still a placeholder (generate with parishbsd-pkg-repo/scripts/keygen.sh)"
     _pkg_pub="$REPO/keys/pkg.pub"
 else
     [ -n "$PARISHBSD_PORTS_DIR" ] || die "PARISHBSD_PORTS_DIR is not set"
@@ -73,7 +77,7 @@ else
     _pkg_repo_dir="$BUILD_DIR/pkg-repo"
     mkdir -p "$_pkg_repo_dir"
 
-    if [ -f "$REPO/keys/pkg.sec" ] && [ -f "$REPO/keys/pkg.pub" ]; then
+    if [ -f "$REPO/keys/pkg.sec" ] && _valid_pubkey "$REPO/keys/pkg.pub"; then
         _pkg_key="$REPO/keys/pkg.sec"
         _pkg_pub="$REPO/keys/pkg.pub"
         log "using committed pkg signing key"
@@ -81,7 +85,7 @@ else
         _pkg_key="$BUILD_DIR/pkg-key.sec"
         _pkg_pub="$BUILD_DIR/pkg-key.pub"
         if [ ! -f "$_pkg_key" ]; then
-            warn "no keys/pkg.sec; generating throwaway dev key"
+            warn "no valid keys/pkg.sec + keys/pkg.pub pair; generating throwaway dev key"
             warn "this ISO is NOT release-signed; do not distribute it"
             openssl genrsa -out "$_pkg_key" 4096 2>/dev/null || \
                 die "openssl genrsa failed"
@@ -156,7 +160,7 @@ done
 # ---- sanitize ParishBSD.conf for shipped ISO & installed systems --------
 # Never leave builder file:// paths in the target OS image; point to the
 # Codeberg-hosted parishbsd-ports pkg repository.
-_runtime_url="${PARISHBSD_RUNTIME_PKG_REPO:-https://codeberg.org/EliasLucky/parishbsd-ports/releases/download/pkg-repo/\${ABI}}"
+_runtime_url="${PARISHBSD_RUNTIME_PKG_REPO:-https://eliaslucky.codeberg.page/pkg-repo/\${ABI}}"
 cat > "$ROOT/usr/local/etc/pkg/repos/ParishBSD.conf" <<EOF
 ParishBSD: {
   url: "${_runtime_url}",
