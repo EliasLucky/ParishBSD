@@ -32,23 +32,34 @@ For more information on how exactly the security is managed please read the sect
 
 ## Technologically
 
-### Containers (App containers, Vault containers, ...)
+### Compartments, Templates, and Vaults
 
-ParishBSD provides template containers which have their own predefined configurations for easier and fast setup of containers.
+ParishBSD isolates workloads using FreeBSD thick jails cloned from ZFS templates under `zroot/jails`:
 
-1. **App containers** are considered "thick" jails (freebsd-jails ZFS-clone of template with base system) and **they're allocated on different ZFS dataset** within the filesystem providing **isolation from the host system**. Whether or not the container has access to outside network depends on the configuration.
+- **Templates (`zroot/jails/templates/*`)**: Immutable ZFS base snapshots created on first boot by `parishbsd_firstboot` (with SHA256 verification against FreeBSD `MANIFEST`). Shipped templates include `apps`, `apps-compatible` (Linuxulator support when enabled on the host), `vault-files`, and `vault-postgres`.
+- **App Compartments (`zroot/jails/app/*`)**: Clone-backed thick jails isolating browsers, office tools, communications, and custom applications from the host and one another. Outbound network policies and risk tiers (`low`, `medium`, `high`) are controlled via `pf(4)` anchors and Polkit-gated helpers (`parishctl`).
+- **Vault Compartments (`zroot/jails/vault/*` + `zroot/vault-data/*`)**: Thick jails backed by ZFS-encrypted data datasets (`aes-256-gcm` under `/var/db/parishbsd/vault-data`). Vaults run without outside network access (`vnet`/`ip4=disable`) and remain unreadable on disk when locked.
 
-2. **Vault containers** are considered "thick" jails (freebsd-jails ZFS-clone of template with base system) and **they're allocated on different ZFS dataset** with `encryption=on` within the filesystem providing **isolation with encryption from the host system**.
-    - Vault containers have NO outside network access.
-    - All the data within the vault containers is encrypted. Even if the host system was compromised (attacker escaped from app container to the host) then it's still impossible to view the contents of the vault.
-    - Secrets for encryption live in additional data dataset.
-    - **This is WAY safer approach to secure sensetive data** than any OS such as Windows, MacOS and GNU/Linux (functionally it's not possible to provide same isolation within Linux kernel).
+### Display, Sound, USB, and File Exchange
 
-Management of said containers can be done through additional isolated container which has no outside network access.
+- **Display (`xpra-sup` & Xpra)**: Graphical compartment applications render inside an isolated virtual X server inside the jail and stream windows over dedicated Unix sockets (`/var/run/parishbsd/xpra/<compartment>`) to the host compositor without exposing host X11/Wayland sockets.
+- **Audio (`parish-audio`)**: Host-brokered PulseAudio socket forwarding with explicit per-compartment playback and microphone toggles (disabled by default).
+- **Removable Media & File Exchange (`parish-usb`, `parish-exchange`)**: USB storage devices stay off untrusted compartments unless explicitly attached, and inter-compartment or host-desktop file transfers route through an explicit quarantine and file-type inspection stage (`parish-file-inspect`).
 
-ChurchCRM application that comes with the system is also used in another isolated container with no outside network access to securely and locally store data.
+### System Integrity, Updates, and Host Installation
 
-### Display manager and desktop manager
+- **Host Updates & Boot Environments (`parish-update`)**: Host OS updates and FreeBSD release upgrades snapshot ZFS Boot Environments automatically before applying changes, verify host configuration (`devfs.rules`, `rc.conf`, `sysctl.conf`, `zroot/jails`), and verify signed packages via `/usr/local/etc/pkg/repos/ParishBSD.conf`.
+- **Dual Installers**: Both the graphical installer (Calamares) and text-mode fallback (`/usr/local/sbin/parishbsd-tui-install`) install offline from `/ro-root`, enforce a ZFS root layout, offer KDE Plasma 6 or CLI/Server profiles, and share `/usr/local/etc/scripts/parishbsd-postinstall.sh`.
+- **Guardian (`sysutils/parishbsd-guardian`)**: Optional host integrity monitoring and automated containment response daemon.
 
-ParishBSD uses Xpra to connect socket from container to the host for display running applications.
+## Building an ISO
 
+1. Copy public verification keys into `keys/` (see `parishbsd-pkg-repo` for generating `pkg.pub`).
+2. Review `build.conf` (`FREEBSD_VERSION`, `PARISHBSD_PORTS_DIR`, `PARISHBSD_RUNTIME_PKG_REPO`).
+3. Run as root on FreeBSD:
+
+   ```sh
+   ./build.sh --clean-pool
+   ```
+
+Output ISOs and checksums are written to `$BUILD_DIR/out`.
