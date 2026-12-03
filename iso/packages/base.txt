@@ -1,5 +1,5 @@
 # Core packages installed into every ParishBSD image.
-# FreeBSD base is already present from base.txz; OS branding is applied in 04-config.sh.
+parishbsd-base
 parishbsd-backgrounds
 parishbsd-compartments
 parishbsd-update
