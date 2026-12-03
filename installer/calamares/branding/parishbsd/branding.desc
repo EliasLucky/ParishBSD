@@ -7,8 +7,8 @@ strings:
   versionedName: ParishBSD 1.0.5
   shortVersionedName: ParishBSD 1.0.5
   bootloaderEntryName: ParishBSD
-  productUrl: https://codeberg.org/EliasLucky/parishbsd
-  supportUrl: https://codeberg.org/EliasLucky/parishbsd/issues
+  productUrl: https://eliaslucky.codeberg.page/
+  supportUrl: https://github.com/EliasLucky/ParishBSD/issues
   releaseNotesUrl: ""
 images:
   productLogo: logo.png
