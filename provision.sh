@@ -16,6 +16,7 @@ REPO=$(cd "$(dirname "$0")" && pwd)
 . "$REPO/build.conf"
 
 pkg install -y \
+    parishbsd-base \
     parishbsd-backgrounds \
     parishbsd-compartments \
     parishbsd-update \
@@ -30,22 +31,14 @@ pkg install -y \
     sudo \
     libnotify
 
-cat > /etc/os-release <<EOF
-NAME="ParishBSD"
-VERSION="${VERSION}"
-ID=parishbsd
-ID_LIKE=freebsd
-VERSION_ID="${VERSION}"
-PRETTY_NAME="ParishBSD ${VERSION} (FreeBSD ${FREEBSD_VERSION})"
-HOME_URL="https://eliaslucky.codeberg.page/"
-EOF
-printf '%s\n' "${VERSION}" > /etc/parishbsd-release
-
+sysrc zfs_enable="YES"
+sysrc jail_enable="YES"
 sysrc dbus_enable="YES"
 sysrc parish_compartments_enable="YES"
 sysrc parishbsd_upgrade_finish_enable="YES"
 sysrc parishbsd_firstboot_enable="YES"
 sysrc pf_enable="YES"
+sysrc pflog_enable="YES"
 sysrc devfs_enable="YES"
 
 mkdir -p /var/db/parishbsd
