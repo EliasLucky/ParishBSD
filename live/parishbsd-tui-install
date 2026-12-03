@@ -1,25 +1,67 @@
 #!/bin/sh
-# parishbsd-tui-install — bsddialog wrapper around bsdinstall offering full
-# Desktop Environment selection parity with the Calamares installer.
+# parishbsd-tui-install  full-featured ZFS-only text-mode ParishBSD installer
+# with strict parity to the graphical Calamares installer:
+#   - Desktop Environment choice (KDE Plasma 6 or CLI/Server Only)
+#   - Guided Auto-ZFS (stripe/mirror, swap, optional native ZFS encryption)
+#     OR Manual ZFS setup with strict validation refusing non-ZFS root
+#   - Complete offline installation from /ro-root (never requires remote base.txz)
+#   - Shared post-install configuration via parishbsd-postinstall.sh
 set -eu
 
 PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
 export PATH
 
 [ "$(id -u)" -eq 0 ] || { echo "parishbsd-tui-install: must run as root" >&2; exit 1; }
+command -v bsddialog >/dev/null 2>&1 || {
+    echo "parishbsd-tui-install: bsddialog is required" >&2
+    exit 1
+}
 
+if [ -f /usr/local/etc/installerconfig ]; then
+    # shellcheck disable=SC1091
+    . /usr/local/etc/installerconfig
+fi
+
+LIVE_TREE="${PARISHBSD_LIVE_TREE:-/ro-root}"
+[ -d "$LIVE_TREE/bin" ] || LIVE_TREE="/"
 PROFILE_DIR="/usr/local/share/parishbsd/de-profiles"
-SEL_TMP="/tmp/parishbsd-selected-de"
 CHROOT_DIR="/mnt"
+POOL_NAME="${ZFSBOOT_POOL_NAME:-zroot}"
+SWAP_SIZE="${ZFSBOOT_SWAP_SIZE:-2g}"
+SELECTED_DE="kde-plasma6"
+TARGET_HOSTNAME="parishbsd"
+TARGET_USER=""
+TARGET_PASS=""
+ROOT_PASS=""
+ZFS_ENCRYPT="no"
+ZFS_PASSPHRASE=""
+POOL_IMPORTED=0
+SWAP_DEVS=""
+EFI_DEV=""
+
+cleanup() {
+    if mount | grep -q " on ${CHROOT_DIR}/dev "; then
+        umount "${CHROOT_DIR}/dev" 2>/dev/null || true
+    fi
+    if mount | grep -q " on ${CHROOT_DIR}/boot/efi "; then
+        umount "${CHROOT_DIR}/boot/efi" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT INT TERM
+
+msgbox() {
+    bsddialog --title "$1" --msgbox "$2" 16 74 || true
+}
+
+abort_msg() {
+    bsddialog --title "Installation Cancelled" --msgbox "$1" 12 70 || true
+    exit 1
+}
 
 select_desktop_environment() {
-    if ! command -v bsddialog >/dev/null 2>&1 || [ ! -d "$PROFILE_DIR" ]; then
-        printf 'kde-plasma6\n' > "$SEL_TMP"
-        return 0
-    fi
-
-    _info="Choose the Desktop Environment to install on your target system:\n\n"
-    _count=0
+    [ -d "$PROFILE_DIR" ] || return 0
+    _info="Choose the Desktop Environment for this ParishBSD system:\n\n"
+    _default_id="kde-plasma6"
     set --
     for _p in "$PROFILE_DIR"/*.profile; do
         [ -f "$_p" ] || continue
@@ -28,62 +70,320 @@ select_desktop_environment() {
         . "$_p"
         [ -n "$DE_ID" ] || continue
         _state="off"
-        [ "$DE_DEFAULT" = "yes" ] && _state="on"
-        _info="${_info}* ${DE_NAME}: ${DE_DESCRIPTION} (${DE_MIN_SPECS})\n\n"
+        if [ "$DE_DEFAULT" = "yes" ]; then
+            _state="on"
+            _default_id="$DE_ID"
+        fi
+        _info="${_info}* ${DE_NAME}:\n  ${DE_DESCRIPTION}\n  Minimum specs: ${DE_MIN_SPECS}\n\n"
         set -- "$@" "$DE_ID" "${DE_NAME} (${DE_MIN_SPECS})" "$_state"
-        _count=$((_count + 1))
     done
 
-    if [ "$_count" -eq 0 ]; then
-        printf 'kde-plasma6\n' > "$SEL_TMP"
-        return 0
+    [ "$#" -gt 0 ] || return 0
+    msgbox "ParishBSD Desktop Editions" "$_info"
+    SELECTED_DE=$(bsddialog --stdout --title "Desktop Environment" \
+        --radiolist "Select the environment to install:" 16 78 6 "$@") || exit 1
+    [ -n "$SELECTED_DE" ] || SELECTED_DE="$_default_id"
+}
+
+validate_zfs_target() {
+    if ! mountpoint -q "$CHROOT_DIR" 2>/dev/null && \
+       ! mount | grep -q " on ${CHROOT_DIR} "; then
+        msgbox "ZFS Required" \
+            "Nothing is mounted at ${CHROOT_DIR}.\n\nParishBSD requires a ZFS root dataset mounted at ${CHROOT_DIR} before continuing."
+        return 1
+    fi
+    _fs=$(df -T "$CHROOT_DIR" 2>/dev/null | awk 'NR==2 {print $2}')
+    if [ "$_fs" != "zfs" ]; then
+        msgbox "Unsupported Filesystem (${_fs:-unknown})" \
+            "Detected filesystem '${_fs:-unknown}' on ${CHROOT_DIR}.\n\nParishBSD strictly requires ZFS to power isolated compartments, snapshots, and encrypted vaults. UFS and other non-ZFS filesystems are not supported.\n\nPlease configure a ZFS pool on ${CHROOT_DIR} or choose Guided Auto-ZFS."
+        return 1
+    fi
+    return 0
+}
+
+partition_guided_zfs() {
+    _disks_raw=$(sysctl -n kern.disks 2>/dev/null || true)
+    set --
+    for _d in $_disks_raw; do
+        case "$_d" in md*|cd*|acd*) continue ;; esac
+        _desc=$(geom disk list "$_d" 2>/dev/null | awk -F': ' '/descr:|Mediasize:/{gsub(/^ +/,"",$2); printf "%s ", $2}')
+        set -- "$@" "$_d" "${_desc:-Disk $_d}" "off"
+    done
+
+    [ "$#" -gt 0 ] || abort_msg "No writable physical disks detected."
+
+    _chosen_disks=$(bsddialog --stdout --title "Select Target Disk(s) for Auto-ZFS" \
+        --checklist "Select 1 disk for a single-disk pool or 2 disks for a ZFS mirror.\nALL DATA ON SELECTED DISKS WILL BE ERASED." \
+        18 76 8 "$@") || return 1
+
+    # Strip quotes returned by bsddialog checklist
+    _chosen_disks=$(printf '%s' "$_chosen_disks" | tr -d '"')
+    [ -n "$_chosen_disks" ] || return 1
+
+    _ndisks=0
+    for _d in $_chosen_disks; do _ndisks=$((_ndisks + 1)); done
+
+    _vdev=""
+    if [ "$_ndisks" -ge 2 ]; then
+        _vdev="mirror"
     fi
 
-    bsddialog --title "ParishBSD Hardware & Edition Guide" \
-              --msgbox "$_info" 20 76 || true
+    SWAP_SIZE=$(bsddialog --stdout --title "Swap Space" \
+        --inputbox "Enter swap size per disk (e.g. 2g, 4g, or 0 to disable swap):" \
+        10 64 "$SWAP_SIZE") || return 1
+    [ -n "$SWAP_SIZE" ] || SWAP_SIZE="0"
 
-    _choice=$(bsddialog --stdout --title "ParishBSD Desktop Environment" \
-        --radiolist "Select environment:" 18 78 "$_count" "$@") || exit 1
-    [ -n "$_choice" ] || _choice="kde-plasma6"
-    printf '%s\n' "$_choice" > "$SEL_TMP"
+    if bsddialog --title "ZFS Pool Encryption" --yesno \
+        "Enable native ZFS encryption on ${POOL_NAME}?\n\nYou will be prompted for the passphrase at boot." 10 64; then
+        ZFS_ENCRYPT="yes"
+        while :; do
+            _p1=$(bsddialog --stdout --insecure --passwordbox "Enter ZFS encryption passphrase:" 10 60) || return 1
+            _p2=$(bsddialog --stdout --insecure --passwordbox "Confirm ZFS encryption passphrase:" 10 60) || return 1
+            if [ -n "$_p1" ] && [ "$_p1" = "$_p2" ]; then
+                ZFS_PASSPHRASE="$_p1"
+                break
+            fi
+            msgbox "Passphrase Mismatch" "Passphrases were empty or did not match. Try again."
+        done
+    else
+        ZFS_ENCRYPT="no"
+        ZFS_PASSPHRASE=""
+    fi
+
+    bsddialog --title "Confirm Disk Erase" --yesno \
+        "Proceed to erase and format on ZFS:\n\nDisks: ${_chosen_disks}\nMode: ${_vdev:-stripe}\nSwap: ${SWAP_SIZE}\nEncryption: ${ZFS_ENCRYPT}\n\nThis cannot be undone." 14 68 || return 1
+
+    zpool export -f "$POOL_NAME" 2>/dev/null || true
+
+    _zfs_parts=""
+    SWAP_DEVS=""
+    EFI_DEV=""
+    for _d in $_chosen_disks; do
+        gpart destroy -F "$_d" 2>/dev/null || true
+        gpart create -s gpt "$_d" || abort_msg "Failed to create GPT label on $_d"
+        gpart add -a 1m -s 260m -t efi -l "efiboot_${_d}" "$_d" || abort_msg "Failed creating EFI partition on $_d"
+        gpart add -a 4k -s 512k -t freebsd-boot -l "gptboot_${_d}" "$_d" || abort_msg "Failed creating BIOS boot partition on $_d"
+        if [ -f /boot/pmbr ] && [ -f /boot/gptzfsboot ]; then
+            gpart bootcode -b /boot/pmbr -p /boot/gptzfsboot -i 2 "$_d" 2>/dev/null || true
+        fi
+        newfs_msdos -F 32 -c 1 "/dev/${_d}p1" >/dev/null || abort_msg "Failed formatting EFI partition on $_d"
+        if [ -z "$EFI_DEV" ]; then
+            EFI_DEV="/dev/${_d}p1"
+        fi
+        if [ "$SWAP_SIZE" != "0" ] && [ "$SWAP_SIZE" != "0g" ] && [ "$SWAP_SIZE" != "0m" ]; then
+            gpart add -a 1m -s "$SWAP_SIZE" -t freebsd-swap -l "swap_${_d}" "$_d" || abort_msg "Failed creating swap on $_d"
+            gpart add -a 1m -t freebsd-zfs -l "zfs_${_d}" "$_d" || abort_msg "Failed creating ZFS partition on $_d"
+            SWAP_DEVS="${SWAP_DEVS} /dev/${_d}p3"
+            _zfs_parts="${_zfs_parts} /dev/${_d}p4"
+        else
+            gpart add -a 1m -t freebsd-zfs -l "zfs_${_d}" "$_d" || abort_msg "Failed creating ZFS partition on $_d"
+            _zfs_parts="${_zfs_parts} /dev/${_d}p3"
+        fi
+    done
+
+    _pass_file=""
+    if [ "$ZFS_ENCRYPT" = "yes" ]; then
+        _pass_file=$(mktemp /tmp/zfskey.XXXXXX)
+        chmod 0600 "$_pass_file"
+        printf '%s' "$ZFS_PASSPHRASE" > "$_pass_file"
+        # shellcheck disable=SC2086
+        zpool create -f -o ashift=12 -o altroot="$CHROOT_DIR" -m none \
+            -O encryption=aes-256-gcm -O keyformat=passphrase -O keylocation="file://${_pass_file}" \
+            -O compression=lz4 -O atime=off \
+            "$POOL_NAME" $_vdev $_zfs_parts || { rm -f "$_pass_file"; abort_msg "zpool create failed."; }
+        zfs set keylocation=prompt "$POOL_NAME"
+        rm -f "$_pass_file"
+        ZFS_PASSPHRASE=""
+    else
+        # shellcheck disable=SC2086
+        zpool create -f -o ashift=12 -o altroot="$CHROOT_DIR" -m none \
+            -O compression=lz4 -O atime=off \
+            "$POOL_NAME" $_vdev $_zfs_parts || abort_msg "zpool create failed."
+    fi
+    POOL_IMPORTED=1
+
+    zfs create -o mountpoint=none "$POOL_NAME/ROOT"
+    zfs create -o mountpoint=/ -o canmount=noauto "$POOL_NAME/ROOT/default"
+    zfs mount "$POOL_NAME/ROOT/default"
+    zpool set bootfs="$POOL_NAME/ROOT/default" "$POOL_NAME"
+
+    zfs create -o mountpoint=/tmp -o exec=on -o setuid=off "$POOL_NAME/tmp"
+    zfs create -o mountpoint=/usr -o canmount=off "$POOL_NAME/usr"
+    zfs create -o mountpoint=/usr/home "$POOL_NAME/usr/home"
+    zfs create -o mountpoint=/var -o canmount=off "$POOL_NAME/var"
+    zfs create -o exec=off -o setuid=off "$POOL_NAME/var/audit"
+    zfs create -o exec=off -o setuid=off "$POOL_NAME/var/crash"
+    zfs create -o exec=off -o setuid=off "$POOL_NAME/var/log"
+    zfs create -o atime=on "$POOL_NAME/var/mail"
+    zfs create -o setuid=off "$POOL_NAME/var/tmp"
+
+    zfs create -o mountpoint=/usr/local/jails "$POOL_NAME/jails"
+    zfs create "$POOL_NAME/jails/templates"
+    zfs create "$POOL_NAME/jails/app"
+    zfs create "$POOL_NAME/jails/vault"
+    zfs create "$POOL_NAME/jails/containers"
+    zfs create -o mountpoint=/var/db/parishbsd/vault-data "$POOL_NAME/vault-data"
+
+    if [ -n "$EFI_DEV" ] && [ -f /boot/loader.efi ]; then
+        mkdir -p "${CHROOT_DIR}/boot/efi"
+        mount -t msdosfs "$EFI_DEV" "${CHROOT_DIR}/boot/efi"
+        mkdir -p "${CHROOT_DIR}/boot/efi/EFI/BOOT"
+        cp -p /boot/loader.efi "${CHROOT_DIR}/boot/efi/EFI/BOOT/BOOTX64.EFI"
+    fi
+    return 0
+}
+
+partition_manual_zfs() {
+    msgbox "Manual ZFS Partitioning" \
+        "You will enter a root shell to prepare your ZFS storage manually.\n\nRequirements before exiting the shell:\n  1. Create a ZFS pool (with -o altroot=${CHROOT_DIR}) and root dataset mounted on ${CHROOT_DIR}.\n  2. Set bootfs on your root dataset.\n  3. Create and format an EFI system partition if booting via UEFI.\n\nNon-ZFS filesystems (such as UFS) will be rejected. Type 'exit' when ${CHROOT_DIR} is mounted."
+    clear
+    /bin/sh || true
+    validate_zfs_target
+}
+
+choose_partitioning() {
+    while :; do
+        _pmode=$(bsddialog --stdout --title "ParishBSD Storage Setup (ZFS Required)" \
+            --menu "ParishBSD requires ZFS for isolated compartments and encrypted vaults.\nChoose how to prepare your disk:" \
+            14 74 4 \
+            "auto"   "Guided Auto-ZFS (Recommended - whole disk / mirror / encryption)" \
+            "manual" "Manual ZFS Partitioning (Shell for custom ZFS layouts)") || exit 1
+
+        case "$_pmode" in
+            auto)
+                partition_guided_zfs && validate_zfs_target && break
+                ;;
+            manual)
+                partition_manual_zfs && break
+                ;;
+        esac
+    done
+}
+
+collect_system_identity() {
+    TARGET_HOSTNAME=$(bsddialog --stdout --title "Hostname" \
+        --inputbox "Enter hostname for this ParishBSD computer:" 10 60 "parishbsd") || exit 1
+    [ -n "$TARGET_HOSTNAME" ] || TARGET_HOSTNAME="parishbsd"
+
+    while :; do
+        _r1=$(bsddialog --stdout --insecure --passwordbox "Enter root (administrator) password:" 10 60) || exit 1
+        _r2=$(bsddialog --stdout --insecure --passwordbox "Confirm root password:" 10 60) || exit 1
+        if [ -n "$_r1" ] && [ "$_r1" = "$_r2" ]; then
+            ROOT_PASS="$_r1"
+            break
+        fi
+        msgbox "Password Mismatch" "Root passwords did not match or were empty."
+    done
+
+    while :; do
+        TARGET_USER=$(bsddialog --stdout --title "Create Primary User" \
+            --inputbox "Enter username for the primary desktop/admin user (lowercase letters/digits):" 10 64 "parish") || exit 1
+        case "$TARGET_USER" in
+            ''|root|*[!a-z0-9_-]*)
+                msgbox "Invalid Username" "Use lowercase letters, digits, hyphens, or underscores (not 'root')."
+                ;;
+            *)
+                break
+                ;;
+        esac
+    done
+
+    while :; do
+        _u1=$(bsddialog --stdout --insecure --passwordbox "Enter password for ${TARGET_USER}:" 10 60) || exit 1
+        _u2=$(bsddialog --stdout --insecure --passwordbox "Confirm password for ${TARGET_USER}:" 10 60) || exit 1
+        if [ -n "$_u1" ] && [ "$_u1" = "$_u2" ]; then
+            TARGET_PASS="$_u1"
+            break
+        fi
+        msgbox "Password Mismatch" "User passwords did not match or were empty."
+    done
+}
+
+install_system_tree() {
+    echo "Copying ParishBSD system tree from ${LIVE_TREE} to ${CHROOT_DIR}..."
+    tar -cf - -C "$LIVE_TREE" \
+        --exclude './dev/*' \
+        --exclude './proc/*' \
+        --exclude './sys/*' \
+        --exclude './tmp/*' \
+        --exclude './var/tmp/*' \
+        --exclude './var/cache/*' \
+        --exclude './var/run/*' \
+        --exclude './var/log/*' \
+        --exclude './ro-root/*' \
+        --exclude './cdrom/*' \
+        --exclude './live/*' \
+        --exclude './home/live/*' \
+        --exclude './init' \
+        --exclude './etc/rc.livecd' \
+        --exclude './boot/mfsroot.gz' \
+        --exclude './usr/local/etc/calamares/*' \
+        --exclude './usr/local/etc/installerconfig' \
+        --exclude './usr/local/etc/sddm.conf.d/live-autologin.conf' \
+        --exclude './usr/local/etc/sudoers.d/live' \
+        --exclude './usr/local/etc/xdg/autostart/parishbsd-installer.desktop' \
+        --exclude './usr/local/share/applications/parishbsd-install-fallback.desktop' \
+        --exclude './usr/local/sbin/parishbsd-tui-install' \
+        . | tar -xf - -C "$CHROOT_DIR"
+
+    mkdir -p "${CHROOT_DIR}/dev" "${CHROOT_DIR}/tmp" "${CHROOT_DIR}/var/tmp" \
+             "${CHROOT_DIR}/var/run" "${CHROOT_DIR}/var/log" "${CHROOT_DIR}/var/db/parishbsd"
+    chmod 1777 "${CHROOT_DIR}/tmp" "${CHROOT_DIR}/var/tmp"
+
+    # Generate /etc/fstab for EFI and swap
+    : > "${CHROOT_DIR}/etc/fstab"
+    printf '# Device\t\tMountpoint\tFStype\tOptions\t\tDump\tPass#\n' >> "${CHROOT_DIR}/etc/fstab"
+    if [ -n "$EFI_DEV" ]; then
+        printf '%s\t/boot/efi\tmsdosfs\trw,noatime\t2\t2\n' "$EFI_DEV" >> "${CHROOT_DIR}/etc/fstab"
+    fi
+    for _sw in $SWAP_DEVS; do
+        printf '%s\t\tnone\t\tswap\tsw\t\t0\t0\n' "$_sw" >> "${CHROOT_DIR}/etc/fstab"
+    done
+
+    mount -t devfs devfs "${CHROOT_DIR}/dev"
+
+    # Configure timezone cleanly if tzsetup is available
+    if command -v tzsetup >/dev/null 2>&1; then
+        tzsetup -C "$CHROOT_DIR" || true
+    fi
+
+    # Set hostname, root password, primary wheel user, and chosen DE
+    sysrc -R "$CHROOT_DIR" "hostname=${TARGET_HOSTNAME}"
+    printf '%s' "$ROOT_PASS" | pw -R "$CHROOT_DIR" usermod root -h 0
+    ROOT_PASS=""
+
+    if ! pw -R "$CHROOT_DIR" usershow "$TARGET_USER" >/dev/null 2>&1; then
+        pw -R "$CHROOT_DIR" useradd "$TARGET_USER" -m -G wheel,video -s /bin/sh
+    fi
+    printf '%s' "$TARGET_PASS" | pw -R "$CHROOT_DIR" usermod "$TARGET_USER" -h 0
+    TARGET_PASS=""
+
+    mkdir -p "${CHROOT_DIR}/usr/local/etc/sudoers.d"
+    cat > "${CHROOT_DIR}/usr/local/etc/sudoers.d/wheel" <<'EOF'
+%wheel ALL=(ALL:ALL) ALL
+EOF
+    chmod 0440 "${CHROOT_DIR}/usr/local/etc/sudoers.d/wheel"
+
+    printf '%s\n' "$SELECTED_DE" > "${CHROOT_DIR}/var/db/parishbsd/selected-de"
+
+    if [ -x "${CHROOT_DIR}/usr/local/etc/scripts/parishbsd-postinstall.sh" ]; then
+        chroot "$CHROOT_DIR" /usr/local/etc/scripts/parishbsd-postinstall.sh
+    fi
+
+    umount "${CHROOT_DIR}/dev" 2>/dev/null || true
+    umount "${CHROOT_DIR}/boot/efi" 2>/dev/null || true
+
+    if [ "$POOL_IMPORTED" -eq 1 ]; then
+        zpool export "$POOL_NAME" 2>/dev/null || true
+    fi
 }
 
 select_desktop_environment
+choose_partitioning
+collect_system_identity
+install_system_tree
 
-# Run standard FreeBSD installer with ParishBSD defaults
-if [ -f /usr/local/etc/installerconfig ]; then
-    . /usr/local/etc/installerconfig
-fi
-
-bsdinstall
-
-# Propagate chosen DE & apply inside target root (mount zroot/ROOT/default temporarily if bsdinstall unmounted /mnt)
-_chosen=$(tr -d '[:space:]' < "$SEL_TMP" 2>/dev/null || printf 'kde-plasma6')
-_mounted_tmp=0
-_target="$CHROOT_DIR"
-
-if [ ! -d "$_target/var/db" ] && command -v zfs >/dev/null 2>&1; then
-    if zfs list -H -o name zroot/ROOT/default >/dev/null 2>&1; then
-        _tmp_mnt="/tmp/parishbsd-postinstall-mnt.$$"
-        mkdir -p "$_tmp_mnt"
-        if mount -t zfs zroot/ROOT/default "$_tmp_mnt" 2>/dev/null; then
-            _target="$_tmp_mnt"
-            _mounted_tmp=1
-        else
-            rmdir "$_tmp_mnt" 2>/dev/null || true
-        fi
-    fi
-fi
-
-if [ -d "$_target/var/db" ]; then
-    mkdir -p "$_target/var/db/parishbsd"
-    printf '%s\n' "$_chosen" > "$_target/var/db/parishbsd/selected-de"
-    if [ -x "$_target/usr/local/bin/parishbsd-apply-de" ]; then
-        chroot "$_target" /usr/local/bin/parishbsd-apply-de --root / --profile "$_chosen" || true
-    fi
-fi
-
-if [ "$_mounted_tmp" -eq 1 ]; then
-    umount "$_target" 2>/dev/null || true
-    rmdir "$_target" 2>/dev/null || true
+if bsddialog --title "Installation Complete" --yesno \
+    "ParishBSD has been installed onto ZFS (profile: ${SELECTED_DE}).\n\nWould you like to reboot now? Remember to remove the installation media." 10 68; then
+    reboot
 fi

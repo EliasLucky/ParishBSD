@@ -7,14 +7,14 @@ export PATH
 /usr/sbin/devd -q
 
 # ---- network --------------------------------------------------------------
-IF=$(ifconfig -l | awk '{print $1}')
+IF=$(ifconfig -l | awk '{for(i=1;i<=NF;i++) if($i!="lo0"){print $i; exit}}')
 [ -n "$IF" ] && dhclient "$IF" >/dev/null 2>&1 || true
 
 # ---- dbus -----------------------------------------------------------------
 mkdir -p /var/run/dbus
 /usr/local/etc/rc.d/dbus onestart >/dev/null 2>&1 || true
 
-# ---- live user ------------------------------------------------------------
+# ---- live user sudo (on tmpfs /usr/local/etc) -----------------------------
 mkdir -p /usr/local/etc/sudoers.d
 cat > /usr/local/etc/sudoers.d/live <<'EOF'
 live ALL=(ALL) NOPASSWD: ALL
@@ -22,10 +22,10 @@ EOF
 chmod 0440 /usr/local/etc/sudoers.d/live
 chown root:wheel /usr/local/etc/sudoers.d/live
 
-# ---- apply KDE Plasma 6 wallpaper & SDDM theme ---------------------------
-if [ -x /usr/local/bin/parishbsd-theme-detect ]; then
-    /usr/local/bin/parishbsd-theme-detect --root / || \
-        echo "[parishbsd-init] theme detection failed; using Breeze defaults"
+# ---- apply KDE Plasma 6 wallpaper & SDDM theme only if not pre-baked ------
+if [ ! -f /usr/local/share/sddm/themes/breeze/theme.conf.user ] && \
+   [ -x /usr/local/bin/parishbsd-theme-detect ]; then
+    /usr/local/bin/parishbsd-theme-detect --root / 2>/dev/null || true
 fi
 
 # ---- SDDM autologin into KDE Plasma 6 -------------------------------------
@@ -48,8 +48,8 @@ fi
 cat <<'EOF'
 
   ParishBSD live console.
-  Type 'parishbsd-tui-install' (or 'bsdinstall') to install to disk.
-  Type 'reboot' to reboot.
+  Run 'parishbsd-tui-install' to install ParishBSD to disk (ZFS enforced).
+  Run 'reboot' to reboot.
 
 EOF
 exec /usr/bin/login -f root
