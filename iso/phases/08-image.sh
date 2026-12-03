@@ -16,12 +16,12 @@ cp "$BUILD_DIR/efiboot.img" "$STAGE/boot/efiboot.img"
 # Compressed root.
 cp "$BUILD_DIR/root.uzip" "$STAGE/uzip/root.uzip"
 
-# Minimal ISO metadata (visible in the live environment).
-cat > "$STAGE/etc/os-release" <<EOF
-NAME="ParishBSD"
-ID=parishbsd
-VERSION="${VERSION}"
-EOF
+# Copy canonical release metadata installed by sysutils/parishbsd-base.
+for _relf in os-release parishbsd-release motd.template issue; do
+    if [ -f "$ROOT/etc/$_relf" ]; then
+        cp -p "$ROOT/etc/$_relf" "$STAGE/etc/$_relf"
+    fi
+done
 
 _tmp_iso="$OUT/.tmp.${ISO_NAME}"
 rm -f "$_tmp_iso"
