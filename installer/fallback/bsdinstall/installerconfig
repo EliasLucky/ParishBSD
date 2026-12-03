@@ -1,38 +1,27 @@
 #!/bin/sh
-# installerconfig  non-interactive defaults for bsdinstall.
-# Sourced by bsdinstall(8) inside the installer environment.
+# installerconfig  ZFS-enforced defaults for parishbsd-tui-install / bsdinstall.
+# Note: ParishBSD installs offline directly from the live tree (/ro-root) onto ZFS
+# rather than fetching upstream FreeBSD base.txz sets over the network.
 
-# ---- partitioning ---------------------------------------------------------
-# ZFS on the whole disk, with the ParishBSD dataset layout.
+export PARISHBSD_ZFS_REQUIRED="YES"
+export ZFSBOOT_POOL_NAME="zroot"
 export ZFSBOOT_DATASETS="
-zroot/ROOT/default
-zroot/tmp
-zroot/usr/home
-zroot/usr/ports
-zroot/usr/src
-zroot/var/audit
-zroot/var/crash
-zroot/var/log
-zroot/var/mail
-zroot/var/tmp
-zroot/jails
-zroot/jails/templates
-zroot/jails/app
-zroot/jails/vault
-zroot/jails/containers
-zroot/vault-data
+zroot/ROOT/default	/
+zroot/tmp		/tmp
+zroot/usr/home		/usr/home
+zroot/var/audit		/var/audit
+zroot/var/crash		/var/crash
+zroot/var/log		/var/log
+zroot/var/mail		/var/mail
+zroot/var/tmp		/var/tmp
+zroot/jails		/usr/local/jails
+zroot/jails/templates	/usr/local/jails/templates
+zroot/jails/app		/usr/local/jails/app
+zroot/jails/vault	/usr/local/jails/vault
+zroot/jails/containers	/usr/local/jails/containers
+zroot/vault-data	/var/db/parishbsd/vault-data
 "
 export ZFSBOOT_SWAP_SIZE="2g"
-
-# ---- distributions --------------------------------------------------------
-export DISTRIBUTIONS="kernel.txz base.txz"
-export BSDINSTALL_DISTSITE=""
-
-# ---- network --------------------------------------------------------------
-# DHCP by default; the installer's network screen still runs if the user
-# wants to change it.
 export NETCONFIG_DHCP="YES"
-
-# ---- post-install ---------------------------------------------------------
-# This runs inside the new system's chroot after extraction.
+export PARISHBSD_LIVE_TREE="/ro-root"
 export BSDINSTALL_CHROOT_POSTINSTALL="/usr/local/etc/scripts/parishbsd-postinstall.sh"

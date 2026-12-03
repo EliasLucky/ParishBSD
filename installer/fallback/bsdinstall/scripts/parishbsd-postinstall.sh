@@ -1,13 +1,59 @@
 #!/bin/sh
 # parishbsd-postinstall.sh  runs inside the target chroot during install.
-# Called by either:
-#   - Calamares' shellprocess module (installer/calamares/modules/shellprocess.conf)
-#   - bsdinstall's BSDINSTALL_CHROOT_POSTINSTALL (installer/fallback/bsdinstall/installerconfig)
+# Shared by Calamares (shellprocess.conf) and parishbsd-tui-install / bsdinstall.
 set -eu
 PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
 export PATH
 
+# ---- enforce ZFS root filesystem ------------------------------------------
+_rootfs=$(df -T / 2>/dev/null | awk 'NR==2 {print $2}')
+if [ "$_rootfs" != "zfs" ]; then
+    cat >&2 <<EOF
+ERROR: ParishBSD requires the ZFS filesystem on the root partition.
+Detected root filesystem: ${_rootfs:-unknown}
+UFS and other non-ZFS filesystems cannot host isolated ZFS compartments or
+encrypted vaults. Please re-run installation using Guided Auto-ZFS or a ZFS
+root dataset layout.
+EOF
+    exit 1
+fi
+
+# ---- replace ISO bootloader config with installed system loader.conf ------
+_splash_lines=""
+if [ -f /boot/images/parishbsd-logo.png ]; then
+    _splash_lines='splash="/boot/images/parishbsd-logo.png"
+shutdown_splash="/boot/images/parishbsd-logo.png"
+'
+fi
+cat > /boot/loader.conf <<EOF
+# ParishBSD installed host bootloader configuration.
+zfs_load="YES"
+cryptodev_load="YES"
+autoboot_delay="3"
+beastie_disable="YES"
+${_splash_lines}
+EOF
+chmod 0644 /boot/loader.conf
+
+# ---- remove any live-ISO-only artifacts from installed system -------------
+if pw usershow live >/dev/null 2>&1; then
+    pw userdel live -r 2>/dev/null || true
+fi
+rm -rf \
+    /init \
+    /etc/rc.livecd \
+    /boot/mfsroot.gz \
+    /usr/local/etc/calamares \
+    /usr/local/etc/installerconfig \
+    /usr/local/etc/sddm.conf.d/live-autologin.conf \
+    /usr/local/etc/sudoers.d/live \
+    /usr/local/etc/xdg/autostart/parishbsd-installer.desktop \
+    /usr/local/share/applications/parishbsd-install-fallback.desktop \
+    /usr/local/sbin/parishbsd-tui-install
+
 # ---- core ParishBSD & host services ---------------------------------------
+sysrc zfs_enable=YES
+sysrc jail_enable=YES
 sysrc parish_compartments_enable=YES
 sysrc parishbsd_upgrade_finish_enable=YES
 sysrc parishbsd_firstboot_enable=YES
@@ -59,7 +105,6 @@ choose_de_tui() {
     fi
 
     _items_desc=""
-    _menu_args=""
     _default_id="kde-plasma6"
 
     for _pf in "$PROFILE_DIR"/*.profile; do
@@ -84,7 +129,6 @@ choose_de_tui() {
 ${_items_desc}
 Select an option below:"
 
-    # Build positional args via "$@" so descriptions with spaces stay intact
     set --
     for _pf in "$PROFILE_DIR"/*.profile; do
         [ -f "$_pf" ] || continue
