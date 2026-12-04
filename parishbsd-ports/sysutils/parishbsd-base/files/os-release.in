@@ -1,0 +1,9 @@
+NAME="ParishBSD"
+ID=parishbsd
+ID_LIKE=freebsd
+VERSION="%%DISTVERSION%%"
+VERSION_ID="%%DISTVERSION%%"
+PRETTY_NAME="ParishBSD %%DISTVERSION%%"
+ANSI_COLOR="0;34"
+HOME_URL="https://eliaslucky.codeberg.page/"
+BUG_REPORT_URL="https://github.com/EliasLucky/ParishBSD/issues"

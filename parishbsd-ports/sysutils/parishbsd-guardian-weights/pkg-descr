@@ -1,0 +1,19 @@
+Signed detection model for ParishBSD Guardian.
+
+The model is an unsupervised autoencoder trained on baseline behavior
+from a reference ParishBSD deployment. The guardian daemon loads it at
+startup and uses it to classify per-window feature vectors as normal
+or anomalous.
+
+Model metadata:
+  Feature vector version:  v1 (kFeatureDim = 24)
+  Training date:           
+  Trained on:              reference deployment, 30 days baseline
+  Expected guardian ABI:   FreeBSD 15.x (Ed25519 signature verified
+                           against key baked into the daemon binary)
+
+If the model fails to load - signature mismatch, wrong feature vector
+dimension, or unexpected key rotation - the daemon runs in rules-only
+mode and logs a warning.
+
+WWW: https://eliaslucky.codeberg.page/

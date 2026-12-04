@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>ParishBSD</vendor>
+  <vendor_url>https://eliaslucky.codeberg.page/</vendor_url>
+
+  <action id="org.parishbsd.parishupdate.check">
+    <description>Check for ParishBSD system and package updates</description>
+    <message>Authentication is required to check for system updates</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/parishupd-check</annotate>
+  </action>
+
+  <action id="org.parishbsd.parishupdate.status">
+    <description>Inspect ParishBSD host update status</description>
+    <message>Authentication is required to inspect system update status</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/parishupd-status</annotate>
+  </action>
+
+  <action id="org.parishbsd.parishupdate.verify">
+    <description>Verify or repair ParishBSD host integration configuration</description>
+    <message>Authentication is required to verify or repair host configuration</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/parishupd-verify</annotate>
+  </action>
+
+  <action id="org.parishbsd.parishupdate.install">
+    <description>Install ParishBSD system and application updates</description>
+    <message>Authentication is required to install system updates</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/parishupd-install</annotate>
+  </action>
+
+  <action id="org.parishbsd.parishupdate.upgrade">
+    <description>Upgrade ParishBSD to a newer FreeBSD release</description>
+    <message>Authentication is required to upgrade the operating system release</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/parishupd-upgrade</annotate>
+  </action>
+
+  <action id="org.parishbsd.parishupdate.be">
+    <description>Manage ZFS Boot Environments</description>
+    <message>Authentication is required to manage ZFS Boot Environments</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/parishupd-be</annotate>
+  </action>
+
+  <action id="org.parishbsd.parishupdate.reboot">
+    <description>Reboot the computer after system updates</description>
+    <message>Authentication is required to restart your computer</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/parishupd-reboot</annotate>
+  </action>
+</policyconfig>

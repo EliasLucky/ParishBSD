@@ -1,0 +1,72 @@
+#!/bin/sh
+#
+# PROVIDE: parish_guardian
+# REQUIRE: NETWORKING syslogd
+# KEYWORD: shutdown
+#
+# Add the following line to /etc/rc.conf to enable ParishBSD Guardian:
+#
+#   parish_guardian_enable="YES"
+#
+# To start it manually:
+#
+#   service parish_guardian start
+#
+
+. /etc/rc.subr
+
+name="parish_guardian"
+rcvar="parish_guardian_enable"
+
+load_rc_config $name
+
+: ${parish_guardian_enable:="NO"}
+
+start_cmd="${name}_start"
+stop_cmd="${name}_stop"
+status_cmd="${name}_status"
+
+watch_pidfile="/var/run/parishbsd/watch.pid"
+respond_pidfile="/var/run/parishbsd/respond.pid"
+
+parish_guardian_start() {
+	echo "Starting ${name}."
+	/usr/sbin/daemon -p "${watch_pidfile}" \
+		-f %%PREFIX%%/sbin/parish-guardian-watch
+	/usr/sbin/daemon -p "${respond_pidfile}" \
+		-f %%PREFIX%%/sbin/parish-guardian-respond
+}
+
+parish_guardian_stop() {
+	echo "Stopping ${name}."
+	if [ -f "${respond_pidfile}" ]; then
+		kill "$(cat "${respond_pidfile}")" 2>/dev/null
+		rm -f "${respond_pidfile}"
+	fi
+	if [ -f "${watch_pidfile}" ]; then
+		kill "$(cat "${watch_pidfile}")" 2>/dev/null
+		rm -f "${watch_pidfile}"
+	fi
+}
+
+parish_guardian_status() {
+	watch_running=no
+	respond_running=no
+	if [ -f "${watch_pidfile}" ] && \
+	   kill -0 "$(cat "${watch_pidfile}")" 2>/dev/null; then
+		watch_running=yes
+		echo "parish-guardian-watch is running as pid $(cat "${watch_pidfile}")."
+	else
+		echo "parish-guardian-watch is not running."
+	fi
+	if [ -f "${respond_pidfile}" ] && \
+	   kill -0 "$(cat "${respond_pidfile}")" 2>/dev/null; then
+		respond_running=yes
+		echo "parish-guardian-respond is running as pid $(cat "${respond_pidfile}")."
+	else
+		echo "parish-guardian-respond is not running."
+	fi
+	[ "${watch_running}" = "yes" ] && [ "${respond_running}" = "yes" ]
+}
+
+run_rc_command "$1"

@@ -1,0 +1,9 @@
+ParishBSD base release files.
+
+Installs /etc/os-release and /etc/parishbsd-release, the two files that
+identify this system as ParishBSD.
+
+/etc/parishbsd-release contains the bare version string. It is used by
+the ParishBSD package runtime checks (parishctl, parishbsd-compartments)
+to verify that the host environment is a ParishBSD system, not a stock
+FreeBSD installation.

@@ -1,0 +1,6 @@
+ParishBSD System Updater manages host FreeBSD security patches, minor
+and major FreeBSD release upgrades, FreeBSD/ParishBSD package updates,
+and ZFS Boot Environment rollback checkpoints with full CLI and Qt6
+GUI parity.
+
+WWW: https://eliaslucky.codeberg.page/

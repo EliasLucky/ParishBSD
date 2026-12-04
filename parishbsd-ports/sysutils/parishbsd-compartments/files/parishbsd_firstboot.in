@@ -1,0 +1,41 @@
+#!/bin/sh
+# PROVIDE: parishbsd_firstboot
+# REQUIRE: NETWORKING zfs
+# BEFORE: LOGIN sddm
+# KEYWORD: nojail
+
+. /etc/rc.subr
+
+name="parishbsd_firstboot"
+rcvar="parishbsd_firstboot_enable"
+start_cmd="${name}_start"
+stop_cmd=":"
+
+load_rc_config $name
+: "${parishbsd_firstboot_enable:=YES}"
+
+parishbsd_firstboot_start()
+{
+    _need=0
+    if [ -f /var/db/parishbsd/firstboot-pending ]; then
+        _need=1
+    else
+        for _t in apps vault-postgres vault-files; do
+            if [ -f "%%PREFIX%%/share/parishbsd/templates/$_t/template.conf" ] && \
+               ! grep -q '^state=ready' "/var/db/parishbsd/templates/$_t/template.conf" 2>/dev/null; then
+                _need=1
+                break
+            fi
+        done
+    fi
+
+    if [ "$_need" -eq 1 ]; then
+        echo "Starting ParishBSD first-boot template setup in background..."
+        mkdir -p /var/log/parishbsd /var/db/parishbsd /var/run/parishbsd
+        chmod 0755 /var/run/parishbsd 2>/dev/null || true
+        /usr/sbin/daemon -f -p /var/run/parishbsd/firstboot.pid \
+            %%PREFIX%%/sbin/parishbsd-firstboot-worker --boot
+    fi
+}
+
+run_rc_command "$1"
