@@ -1,0 +1,17 @@
+ParishBSD Guardian is a behavioral integrity monitor and automated
+containment system for FreeBSD jails. It watches audit events through
+/dev/auditpipe, detects anomalous activity, and can stop, isolate,
+and snapshot affected jails.
+
+This meta-package installs the binaries (parishbsd-guardian-bin) and
+the signed detection model (parishbsd-guardian-weights). Installing
+this package is equivalent to installing both directly.
+
+The guardian service is not enabled by default. After installation:
+
+    sysrc parish_guardian_enable=YES
+    service parish_guardian start
+
+Guardian works standalone for detection and jail stopping. For pf
+anchor revocation and Xpra session teardown during containment,
+parishbsd-compartments is required.

@@ -1,0 +1,34 @@
+======================================================================
+ParishBSD Compartments is installed.
+
+System settings applied:
+  - security.jail.mount_allowed=1
+  - security.jail.mount_devfs_allowed=1
+  (appended to /etc/sysctl.conf)
+
+On first boot, ParishBSD Compartments will build the shipped templates
+in the background. This takes 15–20 minutes and requires an internet
+connection. Your desktop is usable during setup.
+
+Check progress:
+  cat /var/run/parishbsd/templates.status
+  tail -f /var/log/parishbsd/templates.log
+
+If setup was interrupted (power off, network lost), it resumes
+automatically on the next boot. No manual action is required.
+
+Linux application support (optional):
+
+  The apps-compatible template (Linux and Windows applications)
+  requires the host to provide Linux userland via sysutils/linux_base-rl9.
+  Without it, apps-compatible is skipped during template setup.
+
+  To enable:
+
+      pkg install linux_base-rl9
+      pkexec parishctl template build apps-compatible
+
+  The other templates (apps, vault-files, vault-postgres) work
+  without it.
+
+======================================================================

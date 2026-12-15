@@ -1,0 +1,8 @@
+sbin/parish-guardian-watch
+sbin/parish-guardian-respond
+bin/parish-alert-cmp
+bin/parish-be-reboot
+bin/parish-report-usb
+bin/parish-recover
+bin/parish-guardian-admin
+@dir /var/parishbsd

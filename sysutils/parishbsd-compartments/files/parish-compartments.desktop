@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Container Manager
+Comment=Create and manage ParishBSD containers
+Exec=parish-compartments
+Icon=parishbsd
+Terminal=false
+Categories=System;Settings;
+Keywords=container;jail;vault;parishbsd;
+StartupNotify=false

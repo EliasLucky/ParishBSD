@@ -1,0 +1,32 @@
+#!/bin/sh
+# PROVIDE: parish_compartments
+# REQUIRE: var_run
+# KEYWORD: shutdown
+
+. /etc/rc.subr
+
+name="parish_compartments"
+rcvar="parish_compartments_enable"
+
+start_cmd="${name}_start"
+stop_cmd="${name}_stop"
+
+parish_compartments_start()
+{
+    echo "Starting parish_compartments."
+    mkdir -p /var/run/parishbsd || return 1
+    if [ ! -p /var/run/parishbsd/compartment-events ]; then
+        mkfifo /var/run/parishbsd/compartment-events || return 1
+        chmod 0644 /var/run/parishbsd/compartment-events || return 1
+        chown root:wheel /var/run/parishbsd/compartment-events || return 1
+    fi
+}
+
+parish_compartments_stop()
+{
+    echo "Stopping parish_compartments."
+    rm -f /var/run/parishbsd/compartment-events
+}
+
+load_rc_config $name
+run_rc_command "$1"
