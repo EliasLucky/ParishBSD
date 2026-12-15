@@ -42,15 +42,22 @@ ParishBSD isolates workloads using FreeBSD thick jails cloned from ZFS templates
 
 ### Display, Sound, USB, and File Exchange
 
-- **Display (`xpra-sup` & Xpra)**: Graphical compartment applications render inside an isolated virtual X server inside the jail and stream windows over dedicated Unix sockets (`/var/run/parishbsd/xpra/<compartment>`) to the host compositor without exposing host X11/Wayland sockets.
+- **Display (`xpra-sup` & Xpra)**: Graphical compartment applications render inside an isolated virtual X server inside the jail and stream windows over dedicated Unix sockets (`/var/run/parishbsd/xpra/<compartment>`) to the host KDE Plasma 6 compositor without exposing host X11/Wayland sockets.
 - **Audio (`parish-audio`)**: Host-brokered PulseAudio socket forwarding with explicit per-compartment playback and microphone toggles (disabled by default).
 - **Removable Media & File Exchange (`parish-usb`, `parish-exchange`)**: USB storage devices stay off untrusted compartments unless explicitly attached, and inter-compartment or host-desktop file transfers route through an explicit quarantine and file-type inspection stage (`parish-file-inspect`).
 
 ### System Integrity, Updates, and Host Installation
 
-- **Host Updates & Boot Environments (`parish-update`)**: Host OS updates and FreeBSD release upgrades snapshot ZFS Boot Environments automatically before applying changes, verify host configuration (`devfs.rules`, `rc.conf`, `sysctl.conf`, `zroot/jails`), and verify signed packages via `/usr/local/etc/pkg/repos/ParishBSD.conf`.
+- **Host Updates & Boot Environments (`parish-update`)**: Host OS updates and FreeBSD release upgrades snapshot ZFS Boot Environments automatically before applying changes, verify host configuration parity (`devfs.rules`, `rc.conf`, `sysctl.conf`, `zroot/jails`), and verify signed packages via `/usr/local/etc/pkg/repos/ParishBSD.conf`.
 - **Dual Installers**: Both the graphical installer (Calamares) and text-mode fallback (`/usr/local/sbin/parishbsd-tui-install`) install offline from `/ro-root`, enforce a ZFS root layout, offer KDE Plasma 6 or CLI/Server profiles, and share `/usr/local/etc/scripts/parishbsd-postinstall.sh`.
 - **Guardian (`sysutils/parishbsd-guardian`)**: Optional host integrity monitoring and automated containment response daemon.
+
+### Versioning Policy
+
+ParishBSD release numbers follow **`<FREEBSD_MAJOR>.<FREEBSD_MINOR>.<PARISH_RELEASE>`** so every image and installation maps directly to its underlying FreeBSD release:
+
+- **`FREEBSD_MAJOR.FREEBSD_MINOR`** tracks the exact FreeBSD base release (for example, `15.1.x` is always built on `FreeBSD 15.1-RELEASE`).
+- **`PARISH_RELEASE`** starts at `0` for the initial ParishBSD release on that FreeBSD base (`15.1.0`) and increments for subsequent ParishBSD installer/integration rebuilds targeting the same FreeBSD minor release (`15.1.1`, `15.1.2`, etc.).
 
 ## Building an ISO
 

@@ -2,10 +2,10 @@ componentName: parishbsd
 strings:
   productName: ParishBSD
   shortProductName: ParishBSD
-  version: 1.0.5
-  shortVersion: 1.0.5
-  versionedName: ParishBSD 1.0.5
-  shortVersionedName: ParishBSD 1.0.5
+  version: 15.1.0
+  shortVersion: 15.1
+  versionedName: ParishBSD 15.1.0 (FreeBSD 15.1-RELEASE)
+  shortVersionedName: ParishBSD 15.1
   bootloaderEntryName: ParishBSD
   productUrl: https://eliaslucky.codeberg.page/
   supportUrl: https://github.com/EliasLucky/ParishBSD/issues
