@@ -27,7 +27,7 @@ if [ -d "$_overlay" ]; then
 fi
 
 # ---- OS branding (/etc/os-release and /etc/parishbsd-release) -----------
-_parish_ver="${VERSION:-1.0.6}"
+_parish_ver="${VERSION:-15.1.0}"
 _freebsd_ver="${FREEBSD_VERSION:-15.1-RELEASE}"
 mkdir -p "$ROOT/etc"
 
