@@ -77,6 +77,7 @@ if [ "$PROFILE" = "none" ]; then
     # Disable GUI autostart prompts on headless/CLI-only installations
     rm -f "${ROOT%/}/usr/local/etc/xdg/autostart/parishbsd-firstboot.desktop" \
           "${ROOT%/}/usr/local/etc/xdg/autostart/parish-update-tray.desktop" \
+          "${ROOT%/}/usr/local/etc/xdg/autostart/parish-net-tray.desktop" \
           "${ROOT%/}/usr/local/etc/xdg/autostart/parishbsd-installer.desktop" \
           "${ROOT%/}/usr/local/etc/sddm.conf.d/live-autologin.conf" 2>/dev/null || true
 

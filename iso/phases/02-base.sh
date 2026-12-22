@@ -28,4 +28,12 @@ tar -xpf "$CACHE/kernel.txz" -C "$ROOT" || die "kernel.txz extraction failed"
 [ -x "$ROOT/bin/sh" ] || die "base extraction incomplete: /bin/sh missing"
 [ -f "$ROOT/boot/kernel/kernel" ] || die "kernel extraction incomplete"
 
+# Cache verified base.txz so First-Time Setup can build compartment templates
+# completely offline (e.g. laptops before Wi-Fi credentials are entered).
+install -d -m 0755 "$ROOT/var/cache/parishbsd"
+if [ -n "${FREEBSD_VERSION:-}" ]; then
+    install -m 0644 "$CACHE/base.txz" "$ROOT/var/cache/parishbsd/base-${FREEBSD_VERSION}-amd64.txz"
+    log "cached base.txz at /var/cache/parishbsd/base-${FREEBSD_VERSION}-amd64.txz"
+fi
+
 log "base and kernel installed into $ROOT"

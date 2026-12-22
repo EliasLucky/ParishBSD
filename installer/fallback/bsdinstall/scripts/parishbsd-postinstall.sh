@@ -29,6 +29,9 @@ cat > /boot/loader.conf <<EOF
 # ParishBSD installed host bootloader configuration.
 zfs_load="YES"
 cryptodev_load="YES"
+if_bridge_load="YES"
+if_epair_load="YES"
+pf_load="YES"
 autoboot_delay="3"
 beastie_disable="YES"
 ${_splash_lines}
@@ -54,6 +57,11 @@ rm -rf \
 # ---- core ParishBSD & host services ---------------------------------------
 sysrc zfs_enable=YES
 sysrc jail_enable=YES
+sysrc gateway_enable=YES
+sysrc 'cloned_interfaces+=bridge0'
+sysrc 'ifconfig_bridge0=inet 10.0.0.1/24 up'
+sysrc parishbsd_network_enable=YES
+sysrc 'parishnet_ignore_interfaces=epair* bridge* pflog* pfsync* lo* enc* tun* tap* wg* ng* gre* gif* vxlan*'
 sysrc parish_compartments_enable=YES
 sysrc parishbsd_upgrade_finish_enable=YES
 sysrc parishbsd_firstboot_enable=YES
@@ -62,12 +70,13 @@ sysrc pf_enable=YES
 sysrc pflog_enable=YES
 sysrc devfs_enable=YES
 
-# Ensure host mount directories exist cleanly
+# Ensure host mount and policy directories exist cleanly
 mkdir -p /usr/local/jails/templates \
          /usr/local/jails/app \
          /usr/local/jails/vault \
          /usr/local/jails/containers \
-         /var/db/parishbsd \
+         /var/db/parishbsd/net \
+         /var/db/parishbsd/net-links \
          /var/log/parishbsd \
          /var/cache/parishbsd
 chown root:wheel /usr/local/jails 2>/dev/null || true

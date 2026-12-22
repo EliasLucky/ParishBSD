@@ -2,7 +2,9 @@
 parishbsd-base
 parishbsd-backgrounds
 parishbsd-compartments
+parishbsd-networkmgr
 parishbsd-update
+wifi-firmware-kmod
 
 # Hardened KDE Plasma 6 desktop (plasma6-discover is intentionally omitted)
 plasma6-plasma
